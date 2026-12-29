@@ -47,6 +47,7 @@
     <li><a class="tab" href="#reopen" data-color="orange"><span class="tab-initial" aria-hidden="true">R</span><span class="tab-label"><span lang="en">Reopen closed tabs</span><span lang="it">Riapri le schede chiuse</span></span></a></li>
     <li><a class="tab" href="#scrolling" data-color="cyan"><span class="tab-initial" aria-hidden="true">S</span><span class="tab-label"><span lang="en">Scrolling</span><span lang="it">Scorrimento</span></span></a></li>
     <li><a class="tab" href="#install"><span class="tab-initial" aria-hidden="true">I</span><span class="tab-label"><span lang="en">Install</span><span lang="it">Installazione</span></span></a></li>
+    <li><a class="tab" href="#updates"><span class="tab-initial" aria-hidden="true"><span lang="en">U</span><span lang="it">A</span></span><span class="tab-label"><span lang="en">Updates</span><span lang="it">Aggiornamenti</span></span></a></li>
     <li><a class="tab" href="#options"><span class="tab-initial" aria-hidden="true">O</span><span class="tab-label"><span lang="en">Options</span><span lang="it">Opzioni</span></span></a></li>
     <li><a class="tab" href="#privacy"><span class="tab-initial" aria-hidden="true">P</span><span class="tab-label">Privacy</span></a></li>
     <li><a class="tab" href="#faq"><span class="tab-initial" aria-hidden="true"><span lang="en">Q</span><span lang="it">D</span></span><span class="tab-label"><span lang="en">Questions</span><span lang="it">Domande</span></span></a></li>
@@ -80,8 +81,8 @@
       </a>
       <a class="button" href="https://github.com/LucaSorvillo/vertical-tabs-notepad"><span lang="en">Source code on GitHub</span><span lang="it">Codice sorgente su GitHub</span></a>
     </div>
-    <p class="muted" lang="en">Free and open source, MIT license. Windows 11, 64-bit. Version 1.3.1.</p>
-    <p class="muted" lang="it">Gratis e open source, licenza MIT. Windows 11 a 64 bit. Versione 1.3.1.</p>
+    <p class="muted" lang="en">Free and open source, MIT license. Windows 11, 64-bit. Version 1.4.0.</p>
+    <p class="muted" lang="it">Gratis e open source, licenza MIT. Windows 11 a 64 bit. Versione 1.4.0.</p>
     <figure>
       <img class="shot" src="assets/notepad-hero.png" width="1180" height="760" alt="Notepad with its tabs in a column on the left: some tabs are tinted blue, green, orange, red and purple">
     </figure>
@@ -173,12 +174,12 @@
   <section id="install">
     <h2><span lang="en">Install</span><span lang="it">Installazione</span></h2>
     <ol class="steps" lang="en">
-      <li>Download <code>VTabsNotepad-1.3.1-setup.exe</code> from the <a href="https://github.com/LucaSorvillo/vertical-tabs-notepad/releases/latest">latest release</a>.</li>
+      <li>Download <code>VTabsNotepad-1.4.0-setup.exe</code> from the <a href="https://github.com/LucaSorvillo/vertical-tabs-notepad/releases/latest">latest release</a>.</li>
       <li>Run it. No administrator rights needed: it installs for your user only, in English or Italian.</li>
       <li>Open Notepad. The app runs in the notification area and adds the vertical tabs, also to the windows that are already open.</li>
     </ol>
     <ol class="steps" lang="it">
-      <li>Scarica <code>VTabsNotepad-1.3.1-setup.exe</code> dall'<a href="https://github.com/LucaSorvillo/vertical-tabs-notepad/releases/latest">ultima release</a>.</li>
+      <li>Scarica <code>VTabsNotepad-1.4.0-setup.exe</code> dall'<a href="https://github.com/LucaSorvillo/vertical-tabs-notepad/releases/latest">ultima release</a>.</li>
       <li>Avvialo. Non servono diritti di amministratore: si installa solo per il tuo utente, in italiano o in inglese.</li>
       <li>Apri il Blocco note. L'app resta nell'area di notifica e aggiunge le schede verticali, anche alle finestre già aperte.</li>
     </ol>
@@ -189,13 +190,30 @@
       <ul lang="en">
         <li>Windows 11, 64-bit.</li>
         <li>The Notepad with tabs, from the Microsoft Store.</li>
-        <li>Tested on Windows 11 26H2 (build 26300) with Notepad 11.2607. A Notepad update can break a feature: if that happens, turn it off from the tray menu.</li>
+        <li>Tested on Windows 11 26H2 (build 26300) with Notepad 11.2609. A Notepad update can break a feature: if that happens, turn it off from the tray menu.</li>
       </ul>
       <ul lang="it">
         <li>Windows 11 a 64 bit.</li>
         <li>Il Blocco note con le schede, dal Microsoft Store.</li>
-        <li>Provato su Windows 11 26H2 (build 26300) con il Blocco note 11.2607. Un aggiornamento del Blocco note può rompere una funzione: in quel caso spegnila dal menu della tray.</li>
+        <li>Provato su Windows 11 26H2 (build 26300) con il Blocco note 11.2609. Un aggiornamento del Blocco note può rompere una funzione: in quel caso spegnila dal menu della tray.</li>
       </ul>
+    </div>
+  </section>
+
+  <section id="updates">
+    <h2><span lang="en">Updates</span><span lang="it">Aggiornamenti</span></h2>
+    <div class="prose">
+      <p lang="en">When the app starts, it checks whether there is a new version. If there is one, a window says what's new and asks: <strong>Update now</strong> installs it, <strong>Later</strong> asks again at the next start. The app restarts by itself, and your Notepad windows stay open.</p>
+      <p lang="it">Quando parte, l'app controlla se c'è una versione nuova. Se c'è, una finestra dice le novità e chiede: <strong>Aggiorna ora</strong> la installa, <strong>Più tardi</strong> lo richiede al prossimo avvio. L'app riparte da sola, e le finestre del Blocco note restano aperte.</p>
+    </div>
+    <figure>
+      <img class="shot small" src="assets/notepad-update.png" width="646" height="373" loading="lazy" decoding="async" alt="The update window: a new version is available, with a line about what's new and the buttons Update now and Later">
+    </figure>
+    <div class="prose">
+      <p lang="en">The window doesn't take the keyboard away from what you are doing, and it waits while a program is full screen. Every release comes with a signed description of its setup, and the app installs only the file that matches it. Don't want the check? Turn off <strong>Check for updates at startup</strong> in the tray menu.</p>
+      <p lang="it">La finestra non toglie la tastiera a quello che stai facendo, e aspetta se c'è un programma a schermo intero. Ogni release ha una descrizione firmata del suo installer, e l'app installa solo il file che le corrisponde. Non vuoi il controllo? Spegni <strong>Controlla gli aggiornamenti all'avvio</strong> nel menu della tray.</p>
+      <p lang="en">Versions up to 1.3.1 don't have the check: update them by hand, one last time, with the setup above.</p>
+      <p lang="it">Le versioni fino alla 1.3.1 non hanno il controllo: si aggiornano a mano, un'ultima volta, con l'installer qui sopra.</p>
     </div>
   </section>
 
@@ -206,17 +224,19 @@
       <p lang="it">Clic destro sull'icona nell'area di notifica. Con Windows in italiano le voci sono queste; nell'immagine, Windows è in inglese.</p>
     </div>
     <figure>
-      <img class="shot small" src="assets/notepad-tray-menu.png" width="356" height="241" loading="lazy" decoding="async" alt="The tray menu of the app, with the options listed below">
+      <img class="shot small" src="assets/notepad-tray-menu.png" width="360" height="273" loading="lazy" decoding="async" alt="The tray menu of the app, with the options listed below">
     </figure>
     <div class="table-wrap">
       <table lang="en">
         <thead><tr><th scope="col">Menu item</th><th scope="col">Default</th></tr></thead>
         <tbody>
+          <tr><td>Update to version …</td><td>When there is a new one</td></tr>
           <tr><td>Vertical tabs</td><td>On</td></tr>
           <tr><td>Back-to-top button</td><td>On</td></tr>
           <tr><td>Reopen closed tabs with Ctrl+Shift+T</td><td>On</td></tr>
           <tr><td>Turn off smooth scrolling</td><td>On</td></tr>
           <tr><td>Start with Windows</td><td>Chosen in the setup</td></tr>
+          <tr><td>Check for updates at startup</td><td>On</td></tr>
           <tr><td>Open settings and log folder</td><td></td></tr>
           <tr><td>Export XAML tree (diagnostics)</td><td>For bug reports</td></tr>
           <tr><td>Exit</td><td></td></tr>
@@ -225,11 +245,13 @@
       <table lang="it">
         <thead><tr><th scope="col">Voce del menu</th><th scope="col">Predefinito</th></tr></thead>
         <tbody>
+          <tr><td>Aggiorna alla versione …</td><td>Quando ce n'è una nuova</td></tr>
           <tr><td>Schede verticali</td><td>Attiva</td></tr>
           <tr><td>Pulsante «Torna su»</td><td>Attiva</td></tr>
           <tr><td>Riapri la scheda chiusa con Ctrl+Maiusc+T</td><td>Attiva</td></tr>
           <tr><td>Disattiva lo scorrimento fluido</td><td>Attiva</td></tr>
           <tr><td>Avvia con Windows</td><td>Come scelto nell'installazione</td></tr>
+          <tr><td>Controlla gli aggiornamenti all'avvio</td><td>Attiva</td></tr>
           <tr><td>Apri cartella impostazioni e log</td><td></td></tr>
           <tr><td>Esporta albero XAML (diagnostica)</td><td></td></tr>
           <tr><td>Esci</td><td></td></tr>
@@ -242,12 +264,12 @@
     <h2>Privacy</h2>
     <div class="prose">
       <ul lang="en">
-        <li>The app works offline: no network access, no telemetry, no account.</li>
+        <li>The app sends nothing about you or your documents: no telemetry, no account. When it starts, it asks GitHub for the latest version, telling it only the app's name and version; as with any download, GitHub sees your IP address. You can turn this off in the tray menu, and then the app makes no connection at all.</li>
         <li>It never reads or stores what you write.</li>
         <li>It keeps a few small files in <code>%LOCALAPPDATA%\VTabsNotepad</code>: the options, the tab colors, the paths of the last 25 closed tabs and a diagnostic log. The log can contain file names: have a look before sharing it.</li>
       </ul>
       <ul lang="it">
-        <li>L'app funziona offline: niente rete, niente telemetria, nessun account.</li>
+        <li>L'app non manda niente che riguardi te o i tuoi documenti: niente telemetria, nessun account. Quando parte chiede a GitHub qual è l'ultima versione, dicendogli solo il nome e la versione dell'app; GitHub vede l'indirizzo IP, come per ogni download. Si può spegnere dal menu della tray, e allora l'app non fa nessun collegamento.</li>
         <li>Non legge e non salva mai quello che scrivi.</li>
         <li>Tiene pochi file piccoli in <code>%LOCALAPPDATA%\VTabsNotepad</code>: le opzioni, i colori delle schede, i percorsi delle ultime 25 schede chiuse e un registro diagnostico. Il registro può contenere nomi di file: controllalo prima di condividerlo.</li>
       </ul>

@@ -25,6 +25,9 @@ namespace npx
         // [SmoothScroll]
         bool noSmoothScroll = true;                 // Rotella sul testo senza lo scorrimento fluido dell'editor (WheelScroll)
 
+        // [Update]
+        bool checkUpdates = true;                   // CheckAtStartup: all'avvio della tray si chiede a GitHub qual è l'ultima versione
+
         // [Debug]
         bool dumpTreeOnAttach = false;              // Esporta l'albero XAML appena la mod si aggancia
         bool verboseLog = false;

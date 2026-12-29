@@ -21,6 +21,9 @@ $TS = [Windows.Automation.TreeScope]
 $CT = [Windows.Automation.ControlType]
 
 $NpxRepo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+$NpxExe = Join-Path $NpxRepo 'build\bin\VTabsNotepad.exe'
+# La copia in uso quando comincia la prova (di solito quella installata): vedi Use-BuildTray e Start-UserTray
+$NpxUserTray = (Get-Process VTabsNotepad -ErrorAction SilentlyContinue | Select-Object -First 1).Path
 $NpxData = Join-Path $env:LOCALAPPDATA 'VTabsNotepad'
 $NpxTestDir = Join-Path $env:TEMP 'npx-test'
 $NpxTestPrefix = 'npx-test-'
@@ -124,7 +127,21 @@ function Get-NativeOrder([int64]$Hwnd) { @(Get-NativeTabs $Hwnd | ForEach-Object
 function Get-PanelOrder([int64]$Hwnd) { @(Get-PanelRows $Hwnd | ForEach-Object { Safe-Name $_.Current.Name }) }
 function Get-SelectedNative([int64]$Hwnd) { Get-NativeTabs $Hwnd | Where-Object { Test-Selected $_ } | ForEach-Object { Safe-Name $_.Current.Name } }
 function Get-SelectedPanel([int64]$Hwnd) { Get-PanelRows $Hwnd | Where-Object { Test-Selected $_ } | ForEach-Object { Safe-Name $_.Current.Name } }
-function Find-PanelRow([int64]$Hwnd, [string]$Prefix) { Get-PanelRows $Hwnd | Where-Object { $_.Current.Name.StartsWith($Prefix) } | Select-Object -First 1 }
+# (con molte schede le righe lontane da quelle in vista non esistono ancora: se non c'è, si scorre l'elenco per cercarla)
+function Find-PanelRow([int64]$Hwnd, [string]$Prefix) {
+    $find = { Get-PanelRows $Hwnd | Where-Object { $_.Current.Name.StartsWith($Prefix) } | Select-Object -First 1 }
+    $row = & $find
+    if ($row) { return $row }
+    $list = Get-PanelList $Hwnd
+    $scroll = $null
+    if (-not $list -or -not $list.TryGetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern, [ref]$scroll) -or -not $scroll.Current.VerticallyScrollable) { return }
+    foreach ($percent in 0, 50, 100) {
+        $scroll.SetScrollPercent(-1, $percent)
+        Start-Sleep -Milliseconds 300
+        $row = & $find
+        if ($row) { return $row }
+    }
+}
 function Find-Control([int64]$Hwnd, [string]$Name, $Type) {
     (Win $Hwnd).FindFirst($TS::Descendants, (New-Object Windows.Automation.AndCondition(
                 (New-Object Windows.Automation.PropertyCondition($AE::NameProperty, $Name)),
@@ -409,6 +426,24 @@ function Set-MarkdownView([int64]$Hwnd, [string]$Item) {
     Start-Sleep -Milliseconds 1500
     $true
 }
+# Formattazione del Blocco note (Settings > Formatting, vale per tutte le sue finestre): spenta, la vista Formatted non c'è. Il
+# menu View aperto con UI Automation mostra la voce Markdown lo stesso (con un clic vero no): si legge l'interruttore nella
+# pagina delle impostazioni della finestra di prova, senza cambiarlo. $null se non si riesce a leggerlo.
+function Test-MarkdownFormatting([int64]$Hwnd) {
+    $find = { param($Property, $Value) (Win $Hwnd).FindFirst($TS::Descendants, (New-Object Windows.Automation.PropertyCondition($Property, $Value))) }
+    $settings = Find-Control $Hwnd (UiName 'Settings' 'Impostazioni') $CT::Button
+    if (-not $settings) { return $null }
+    Invoke-Element $settings
+    $deadline = (Get-Date).AddSeconds(5)
+    do { Start-Sleep -Milliseconds 300; $switch = & $find $AE::AutomationIdProperty 'FeatureEnabledSwitch' } while (-not $switch -and (Get-Date) -lt $deadline)
+    $on = if ($switch) { $switch.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq 'On' } else { $null }
+    $back = Find-Control $Hwnd (UiName 'Back' 'Indietro') $CT::Button
+    if ($back) { Invoke-Element $back }
+    $deadline = (Get-Date).AddSeconds(5)
+    while ((& $find $AE::AutomationIdProperty 'FeatureEnabledSwitch') -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 200 }
+    Start-Sleep -Milliseconds 500
+    $on
+}
 function Get-EditorPrintColors([int64]$Hwnd) {
     $old = [NpxPrint]::SetThreadDpiAwarenessContext([IntPtr](-4))
     try {
@@ -444,12 +479,13 @@ function Get-VScrollBar([int64]$Hwnd) {
         Bottom = $(if ($shown) { [int][math]::Round($b.Y + $b.Height) } else { $null })
     }
 }
-# Barra di scorrimento orizzontale dell'editor: la sua isola (larga e bassa, sul fondo dell'editor), se visibile
+# Barra di scorrimento orizzontale dell'editor: la sua isola (larga e bassa, sul fondo dell'editor), se visibile. (Con la
+# barra di stato spenta l'isola di quella resta nello stesso punto, visibile ma alta zero.)
 function Get-HScrollIsland([int64]$Hwnd) {
     $er = Get-EditorRect $Hwnd
     if (-not $er) { return $null }
     Get-ChildWindows $Hwnd | Where-Object {
-        $_.Visible -and $_.Class -like '*DesktopChildSiteBridge' -and $_.H -le 30 -and $_.W -gt 200 -and [math]::Abs(($_.Y + $_.H) - ($er.Y + $er.H)) -le 6
+        $_.Visible -and $_.Class -like '*DesktopChildSiteBridge' -and $_.H -ge 4 -and $_.H -le 30 -and $_.W -gt 200 -and [math]::Abs(($_.Y + $_.H) - ($er.Y + $er.H)) -le 6
     } | Select-Object -First 1
 }
 # ScrollViewer del Blocco note di una delle due barre (UI Automation: ScrollPattern per percentuali e trascinamento)
@@ -645,7 +681,7 @@ function Close-PanelTab([int64]$Hwnd, [string]$Prefix, [switch]$NoWait) {
 # è immediato (serve per provare la pressione subito dopo una chiusura) e non lascia in giro il
 # processo notepad.exe di passaggio.
 function Invoke-ReopenTab([switch]$Cli) {
-    if ($Cli) { & (Join-Path $NpxRepo 'build\bin\VTabsNotepad.exe') --reopen-tab; Start-Sleep -Milliseconds 400; return }
+    if ($Cli) { & $NpxExe --reopen-tab; Start-Sleep -Milliseconds 400; return }
     $p = Get-NpProcess
     $event = [Threading.EventWaitHandle]::OpenExisting("Local\VTabsNotepad.ReopenTab.$($p.Id)")
     try { $event.Set() | Out-Null } finally { $event.Dispose() }
@@ -734,9 +770,17 @@ function Open-FileInWindow([int64]$Hwnd, [string]$Path) {
 # senza mouse (IUIAutomationElement3::ShowContextMenu)
 function Show-ContextMenu([int64]$Hwnd, [string]$RowPrefix, [switch]$Native) {
     if (-not (Test-Path $NpxUiaTool)) { throw "Manca $NpxUiaTool (compila con build.ps1)" }
-    $out = if ($Native) { & $NpxUiaTool ('{0:X}' -f $Hwnd) $RowPrefix tab } else { & $NpxUiaTool ('{0:X}' -f $Hwnd) $RowPrefix }
-    if ($out -notmatch '0x00000000') { Write-Warning ("strumento UIA: " + ($out -join ' ')) }
-    Start-Sleep -Milliseconds 800
+    # Il menu si chiude da solo se intanto un'altra finestra prende il fuoco: se dopo 3 s non c'è, lo si richiama una volta
+    foreach ($attempt in 1..2) {
+        $out = if ($Native) { & $NpxUiaTool ('{0:X}' -f $Hwnd) $RowPrefix tab } else { & $NpxUiaTool ('{0:X}' -f $Hwnd) $RowPrefix }
+        if ($out -notmatch '0x00000000') { Write-Warning ("strumento UIA: " + ($out -join ' ')) }
+        $deadline = (Get-Date).AddSeconds(3)
+        do {
+            Start-Sleep -Milliseconds 400
+            $shown = @(Get-MenuItems | Where-Object { $_.Current.Name -eq (UiName 'New tab' 'Nuova scheda') }).Count -gt 0
+        } while (-not $shown -and (Get-Date) -lt $deadline)
+        if ($shown) { Start-Sleep -Milliseconds 400; return }
+    }
 }
 
 # ------------------------------------------------------------------------------------------------
@@ -754,7 +798,7 @@ function Get-TestState {
     $path = Join-Path $NpxTestDir 'state.json'
     if (Test-Path $path) { Get-Content $path -Raw | ConvertFrom-Json }
 }
-# Righe del log della mod per il processo attuale (-Since: solo quelle da quell'ora in poi, stesso giorno)
+# Righe del log della mod per il processo attuale (-Since: solo quelle da quel momento in poi)
 function Get-ModLog([int]$N = 20, [string]$Filter = '', [Nullable[datetime]]$Since = $null) {
     $path = Join-Path $NpxData 'logs\mod.log'
     if (-not (Test-Path $path)) { return @() }
@@ -764,14 +808,29 @@ function Get-ModLog([int]$N = 20, [string]$Filter = '', [Nullable[datetime]]$Sin
     # le righe di prima della rotazione sono in mod.old.log
     $old = Join-Path $NpxData 'logs\mod.old.log'
     if ($null -ne $Since -and (Test-Path $old) -and (Get-Item -LiteralPath $old).LastWriteTime -ge [datetime]$Since) { $all = (& $read $old) + "`r`n" + $all }
-    $p = Get-NpProcess
-    $lines = $all -split "`r`n" | Where-Object { $_ -and (-not $p -or $_ -match "\[\s*$($p.Id):") -and $_ -notmatch '\+ (NotepadXamlUI|Microsoft)\.' }
-    if ($Filter) { $lines = $lines | Where-Object { $_ -match $Filter } }
+    $lines = @($all -split "`r`n" | Where-Object { $_ })
     if ($null -ne $Since) {
-        # PowerShell consegna il Nullable già "spacchettato": è direttamente un DateTime
+        # Le righe hanno solo l'ora. Si risale dall'ultima, partendo da adesso: dove l'ora torna su di colpo c'è una mezzanotte.
+        # (PowerShell consegna il Nullable già "spacchettato": è direttamente un DateTime)
         $from = ([datetime]$Since).TimeOfDay
-        $lines = $lines | Where-Object { $_ -match '^(\d\d:\d\d:\d\d\.\d+)' -and [TimeSpan]::Parse($Matches[1]) -ge $from }
+        $now = Get-Date
+        $nights = ($now.Date - ([datetime]$Since).Date).Days
+        $next = $now.TimeOfDay
+        $recent = New-Object Collections.Generic.List[string]
+        for ($i = $lines.Count - 1; $i -ge 0; $i--) {
+            if ($lines[$i] -notmatch '^(\d\d:\d\d:\d\d\.\d+)') { continue }
+            $time = [TimeSpan]::Parse($Matches[1])
+            if (($time - $next).TotalMinutes -gt 1) { $nights-- }
+            if ($nights -lt 0 -or ($nights -eq 0 -and $time -lt $from)) { break }
+            $recent.Add($lines[$i])
+            $next = $time
+        }
+        $recent.Reverse()
+        $lines = $recent
     }
+    $p = Get-NpProcess
+    $lines = $lines | Where-Object { (-not $p -or $_ -match "\[\s*$($p.Id):") -and $_ -notmatch '\+ (NotepadXamlUI|Microsoft)\.' }
+    if ($Filter) { $lines = $lines | Where-Object { $_ -match $Filter } }
     @($lines | Select-Object -Last $N)
 }
 function Get-Ini { Get-Content (Join-Path $NpxData 'settings.ini') }
@@ -881,6 +940,22 @@ function Remove-TestReopenEntries {
     else { [IO.File]::WriteAllText($store, (($keep -join "`r`n") + "`r`n"), (New-Object Text.UTF8Encoding $false)) }
 }
 
+# Le DLL della mod caricate adesso nel Blocco note
+function Get-LoadedMods { @(Get-Process Notepad -ErrorAction SilentlyContinue | ForEach-Object { try { $_.Modules } catch {} } | Where-Object { $_.ModuleName -eq 'VTabsNotepadMod.dll' } | ForEach-Object { $_.FileName }) }
+# Una tray al posto di un'altra. Ognuna mette la sua mod nelle finestre aperte, togliendo quella di un'altra copia.
+function Switch-Tray([string]$Path) {
+    $before = @(Get-LoadedMods)
+    & $NpxExe --exit --keep-mods
+    $deadline = (Get-Date).AddSeconds(15)
+    while ((Get-Process VTabsNotepad -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 200 }
+    Start-Process -FilePath $Path -WorkingDirectory $env:USERPROFILE
+    $deadline = (Get-Date).AddSeconds(20)
+    do { Start-Sleep -Milliseconds 500; $now = @(Get-LoadedMods) } while (($now.Count -lt $before.Count -or ($now | Where-Object { $_ -in $before })) -and (Get-Date) -lt $deadline)
+}
+# Si provano la tray e la mod della build: se l'utente usa un'altra copia le si dà il cambio, e alla fine si rimette la sua.
+function Use-BuildTray { if ($NpxUserTray -and $NpxUserTray -ne $NpxExe) { Switch-Tray $NpxExe } }
+function Start-UserTray { if ($NpxUserTray -and $NpxUserTray -ne $NpxExe) { Switch-Tray $NpxUserTray } }
+
 # Ricarica il Blocco note (per una nuova build della mod): backup, chiusura normale, riavvio, iniezione
 function Restart-Notepad {
     Close-TestWindow
@@ -901,11 +976,22 @@ function Restart-Notepad {
     if ($w.Count -lt 1) { throw 'Il Blocco note non si è avviato.' }
     $p = Get-NpProcess
     if (-not (Get-Process VTabsNotepad -ErrorAction SilentlyContinue)) {
-        & (Join-Path $NpxRepo 'build\bin\VTabsNotepad.exe') --inject-pid $p.Id
+        & $NpxExe --inject-pid $p.Id
     }
     $deadline = (Get-Date).AddSeconds(30)
     do { Start-Sleep -Milliseconds 700 } while (-not (Get-ModLog 60 'schede verticali attive|pannello creato') -and (Get-Date) -lt $deadline)
     Write-Host ("Blocco note riavviato: PID {0}, {1} schede ripristinate." -f $p.Id, (Get-NativeTabs (Get-Hwnd $w[0])).Count)
+}
+
+# Tutta dentro lo schermo e sopra la barra delle applicazioni, anche se è a scomparsa: il Blocco note apre ogni finestra un
+# po' più in basso e a destra dell'ultima, e la barra, se compare durante un controllo, copre il fondo della finestra.
+function Move-AboveTaskbar([int64]$Hwnd) {
+    $bar = Get-WinRect ([int64][NpxKit]::FindWindowEx([IntPtr]::Zero, [IntPtr]::Zero, 'Shell_TrayWnd', [NullString]::Value))
+    $r = Get-WinRect $Hwnd
+    $maxRight = [NpxKit]::GetSystemMetrics(0); $maxBottom = [NpxKit]::GetSystemMetrics(1) - ($bar.Bottom - $bar.Top)
+    if ($r.Right -le $maxRight -and $r.Bottom -le $maxBottom) { return }
+    $width = [math]::Min($r.Right - $r.Left, $maxRight); $height = [math]::Min($r.Bottom - $r.Top, $maxBottom)
+    [void][NpxPos]::SetWindowPos([IntPtr]$Hwnd, [IntPtr]::Zero, [math]::Min($r.Left, $maxRight - $width), [math]::Min($r.Top, $maxBottom - $height), $width, $height, 0x0014) # NOZORDER|NOACTIVATE
 }
 
 # Crea la finestra di prova (File > Nuova finestra) con i file npx-test-1..N. -OnCreated riceve l'handle
@@ -934,6 +1020,7 @@ function New-TestWindow([int]$Files = 5, [scriptblock]$OnCreated = $null) {
     $test = Get-Hwnd $new[0]
     @{ test = $test } | ConvertTo-Json | Set-Content (Join-Path $NpxTestDir 'state.json')
     if ($OnCreated) { & $OnCreated $test }
+    Move-AboveTaskbar $test
     $deadline = (Get-Date).AddSeconds(10)
     while (-not (Get-PanelList $test) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 300 }
     1..$Files | ForEach-Object { Open-FileInWindow $test (Join-Path $NpxTestDir "$NpxTestPrefix$_.txt"); Start-Sleep -Milliseconds 800 }
@@ -968,7 +1055,7 @@ function Get-SavedOrders([datetime]$Since = $script:NpxTestStart) {
         $names = foreach ($t in $found) {
             $raw = Read-Shared (Join-Path $tabDir "$($t.Guid).bin")
             $text = if ($raw -and $raw.Length -gt 2) { [Text.Encoding]::Unicode.GetString($raw) + '|' + [Text.Encoding]::Unicode.GetString($raw, 1, $raw.Length - 1) } else { '' }
-            if ($text -match 'npx-test-(\d+)') { "npx-test-$($Matches[1])" } else { 'Senza titolo' }
+            if ($text -match 'npx-test-(\d+)') { "npx-test-$($Matches[1])" } else { UiName 'Untitled' 'Senza titolo' }
         }
         [pscustomobject]@{ File = $f.Name; Order = ($names -join ',') }
     }
@@ -981,12 +1068,28 @@ function Get-SavedOrders([datetime]$Since = $script:NpxTestStart) {
 $script:NpxLastCursor = $null
 function Get-Cursor { $p = New-Object NpxKit+POINT; [NpxKit]::GetCursorPos([ref]$p) | Out-Null; $p }
 function Reset-CursorWatch { $script:NpxLastCursor = $null }
+# Guardia del mouse vero: questa posizione l'abbiamo mandata noi, l'ultima o una poco prima? Se no, il mouse l'ha mosso l'utente. (Con
+# il Desktop remoto il client rimanda indietro ogni posizione che riceve: per un attimo il cursore torna a quella precedente.)
+$NpxTrail = New-Object 'Collections.Generic.List[object]'
+function Add-CursorTrail($Point) {
+    $NpxTrail.Add([pscustomobject]@{ X = $Point.X; Y = $Point.Y; At = [DateTime]::UtcNow })
+    while ($NpxTrail.Count -gt 20) { $NpxTrail.RemoveAt(0) }
+}
+function Test-OwnCursor($Point, [int]$Tolerance) {
+    $last = $NpxTrail.Count - 1
+    for ($i = $last; $i -ge 0; $i--) {
+        $sent = $NpxTrail[$i]
+        if ($i -lt $last -and ([DateTime]::UtcNow - $sent.At).TotalSeconds -gt 2) { break }
+        if ([math]::Abs($Point.X - $sent.X) -le $Tolerance -and [math]::Abs($Point.Y - $sent.Y) -le $Tolerance) { return $true }
+    }
+    $false
+}
 # -Tolerance: spostamento esterno ammesso dall'ultimo movimento nostro (stretto durante un gesto,
 # più largo all'inizio di un gesto nuovo, dopo un'attesa: piccole derive non sono un utente attivo)
 function Move-To([int]$X, [int]$Y, [int]$Tolerance = 6) {
     if ($script:NpxLastCursor) {
         $c = Get-Cursor
-        if ([math]::Abs($c.X - $script:NpxLastCursor.X) -gt $Tolerance -or [math]::Abs($c.Y - $script:NpxLastCursor.Y) -gt $Tolerance) {
+        if (-not (Test-OwnCursor $c $Tolerance)) {
             [NpxKit]::mouse_event(0x04, 0, 0, 0, [IntPtr]::Zero); [NpxKit]::mouse_event(0x10, 0, 0, 0, [IntPtr]::Zero)
             throw ("Mouse mosso dall'esterno (atteso {0},{1}, trovato {2},{3}): passo interrotto." -f $script:NpxLastCursor.X, $script:NpxLastCursor.Y, $c.X, $c.Y)
         }
@@ -998,6 +1101,7 @@ function Move-To([int]$X, [int]$Y, [int]$Tolerance = 6) {
     $sw = [Diagnostics.Stopwatch]::StartNew()
     do { Start-Sleep -Milliseconds 2; $c = Get-Cursor } while (($c.X -ne $X -or $c.Y -ne $Y) -and $sw.ElapsedMilliseconds -lt 400)
     $script:NpxLastCursor = $c
+    Add-CursorTrail $c
 }
 # Scatti di rotella nel punto del cursore (-Horizontal: rotella orizzontale, come le due dita sul touchpad)
 function Send-Wheel([int]$Delta, [int]$Count = 1, [switch]$Horizontal) {

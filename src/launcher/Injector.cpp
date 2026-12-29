@@ -72,7 +72,7 @@ namespace npx
         return result;
     }
 
-    ModState GetModState(DWORD pid)
+    ModState GetModState(DWORD pid, std::wstring* path)
     {
         UniqueHandle snapshot;
         // TH32CS_SNAPMODULE può fallire con ERROR_BAD_LENGTH mentre il processo carica moduli: si riprova.
@@ -98,10 +98,37 @@ namespace npx
         {
             if (EqualsIgnoreCase(module.szModule, kModDllName))
             {
+                if (path)
+                {
+                    *path = module.szExePath;
+                }
                 return ModState::Loaded;
             }
         }
         return ModState::NotLoaded;
+    }
+
+    namespace
+    {
+        // Copia un file tutto o niente: chi trova target lo trova intero, anche se il PC si spegne a metà copia.
+        bool CopyWhole(std::wstring const& source, std::wstring const& target)
+        {
+            const std::wstring part = target + L"." + std::to_wstring(GetCurrentProcessId());
+            if (!CopyFileW(source.c_str(), part.c_str(), FALSE))
+            {
+                return false;
+            }
+            if (const UniqueHandle file(CreateFileW(part.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr)); file)
+            {
+                FlushFileBuffers(file.value); // i dati sul disco prima del nome definitivo
+            }
+            if (!MoveFileExW(part.c_str(), target.c_str(), MOVEFILE_WRITE_THROUGH))
+            {
+                DeleteFileW(part.c_str());
+                return false;
+            }
+            return true;
+        }
     }
 
     std::wstring PrepareModDll(const std::wstring& sourceDll)
@@ -122,7 +149,9 @@ namespace npx
         CreateDirectoryW(targetDir.c_str(), nullptr);
         const std::wstring target = targetDir + L"\\" + kModDllName;
 
-        if (GetFileAttributesW(target.c_str()) == INVALID_FILE_ATTRIBUTES && !CopyFileW(sourceDll.c_str(), target.c_str(), TRUE))
+        // (copiata da un'altra istanza nello stesso momento, e magari già caricata: va bene la sua)
+        if (GetFileAttributesW(target.c_str()) == INVALID_FILE_ATTRIBUTES && !CopyWhole(sourceDll, target) &&
+            GetFileAttributesW(target.c_str()) == INVALID_FILE_ATTRIBUTES)
         {
             return {};
         }

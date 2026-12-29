@@ -24,7 +24,8 @@ namespace npx
         NotLoaded,
         Unknown,
     };
-    ModState GetModState(DWORD pid);
+    // (path: se c'è, da dove è stata caricata)
+    ModState GetModState(DWORD pid, std::wstring* path = nullptr);
 
     // Copia la DLL della mod in %LOCALAPPDATA%\VTabsNotepad\runtime\<stamp>\ e restituisce il percorso
     // della copia: così la build originale non resta bloccata finché Notepad è aperto.

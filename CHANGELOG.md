@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.4.0 — 2026-12-29
+
+- The app now **checks for a new version when it starts**. If there is one, a window says what's new and asks.
+  **Update now** downloads and installs it: the app restarts by itself, and your Notepad windows stay open.
+  **Later** asks again at the next start; until then, the first item of the tray menu is "Update to version …". The
+  window doesn't take the keyboard away, and it waits while a program is full screen.
+- New tray option **Check for updates at startup**, on by default. The check sends nothing about you or your documents
+  (see [Privacy](README.md#privacy)); with the option off, the app makes no connection at all.
+- Every release now comes with a signed description of its setup: the app installs an update only if that signature and
+  the SHA-256 hash of the file are right.
+- Older versions can't offer this update: run the setup by hand, one last time.
+- The app's executable now names its publisher and the project's page, and is built with Control Flow Guard and CET.
+- Fixed: after an update, the module of the previous version could stay in the open windows until Notepad was closed. The
+  app now waits for it to leave, then loads its own.
+- After an update or a restart of the app, the vertical tabs come back in the open windows even if Windows' accessibility
+  has stopped answering for one of them (a rare Windows bug).
+
 ## 1.3.1 — 2026-11-07
 
 - Fixed: in Markdown's **Formatted** view, tables went off the right edge of Notepad by the width of the tab column.

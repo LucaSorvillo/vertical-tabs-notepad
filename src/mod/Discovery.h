@@ -13,7 +13,13 @@
 //   - per le finestre già aperte quando arriva la mod, una ricerca UI Automation in ogni isola XAML (Probe) fa chiamare
 //     sul thread della finestra IAutomationPeerOverrides::GetAutomationControlTypeCore dei "peer" di TabViewItem e
 //     MenuBarItem e IUIElementOverrides::OnCreateAutomationPeer di NotepadXamlUI.ScrollBar (che non ha un peer suo:
-//     XAML lo richiede a ogni visita). Fuori da una ricerca nostra questi agganci non fanno niente.
+//     XAML lo richiede a ogni visita). Fuori da una ricerca nostra questi agganci non fanno niente;
+//   - a volte Windows ammutolisce per sempre l'accessibilità di una finestra (difetto di UIAutomationCore.dll, visto in
+//     Esplora file: vedi DESIGN-NOTES) e la ricerca non trova niente. ProbeLayout allora toglie per un istante un paio di
+//     pixel a un'isola, e la barra delle schede si presenta quando XAML la rimisura (MeasureOverride di TabView, aggancio
+//     messo solo in questo caso); le barre di scorrimento da sé, quando la mod le sposta. Non la barra dei menu, che XAML
+//     misura senza passare dalla vtable: va lo stesso nella riga del titolo, ma con il suo colore e senza gli spazi vuoti
+//     che trascinano la finestra.
 // Tutti chiamano prima il metodo originale e non trattengono nulla. Microsoft.UI.Xaml.dll e NotepadXamlUI.dll usano CFG
 // (non XFG): un puntatore a una nostra funzione nella vtable è un bersaglio valido.
 
@@ -44,6 +50,9 @@ namespace npx::discovery
     // presentare le parti che contiene. Da un thread MTA che non sia quello della finestra. false se la ricerca non è
     // riuscita.
     bool Probe(HWND island);
+    // La barra delle schede senza UI Automation (vedi sopra): true se era in quest'isola. La finestra non dev'essere ridotta
+    // a icona, né già gestita (la mod prenderebbe la misura provvisoria per una scelta del Blocco note).
+    bool ProbeLayout(HWND island);
 
     // Scaricamento della mod ("Esci" della tray): rimette nelle vtable le funzioni originali. false se una voce non è più
     // la nostra (un altro aggancio sopra il nostro chiamerebbe ancora il nostro codice): allora la DLL non si scarica.

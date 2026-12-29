@@ -43,12 +43,17 @@ namespace npx::discovery
         Slot<GetControlTypeFn> g_menuItemType{ L"GetAutomationControlTypeCore del peer di MenuBarItem" };
         Slot<MeasureOverrideFn> g_scrollBarMeasure{ L"MeasureOverride di NotepadXamlUI.ScrollBar" };
         Slot<CreatePeerFn> g_scrollBarPeer{ L"OnCreateAutomationPeer di NotepadXamlUI.ScrollBar" };
+        Slot<MeasureOverrideFn> g_tabViewMeasure{ L"MeasureOverride di TabView" }; // solo se serve (ProbeLayout)
 
         std::atomic<Callback> g_callback{ nullptr };
         std::atomic<bool> g_installed{ false };
         std::atomic<bool> g_blocked{ false }; // XFG attivo dove servono gli agganci essenziali: niente, per sempre
         std::atomic<bool> g_xfg{ false };     // XFG visto in un modulo (ultimo tentativo)
         std::atomic<int> g_probes{ 0 };       // ricerche UI Automation nostre in corso
+        // Ricerca con il layout (ProbeLayout): thread della finestra che si sta cercando (0: nessuna, o trovata) e la barra.
+        std::atomic<DWORD> g_layoutThread{ 0 };
+        std::mutex g_layoutLock;
+        winrt::weak_ref<muxc::TabView> g_layoutTabView;
         std::mutex g_installLock;
 
         void Notify(Kind kind, mux::FrameworkElement const& element) noexcept
@@ -164,6 +169,30 @@ namespace npx::discovery
             return result;
         }
 
+        int32_t __stdcall TabViewMeasureHook(void* self, Size available, Size* desired) noexcept
+        {
+            const lifetime::CallScope call;
+            const int32_t result = g_tabViewMeasure.original.load()(self, available, desired);
+            if (g_layoutThread.load() == GetCurrentThreadId())
+            {
+                try
+                {
+                    mux::IFrameworkElementOverrides overrides{ nullptr };
+                    winrt::copy_from_abi(overrides, self);
+                    if (const auto tabView = overrides.try_as<muxc::TabView>())
+                    {
+                        std::scoped_lock lock(g_layoutLock);
+                        g_layoutTabView = winrt::make_weak(tabView);
+                        g_layoutThread = 0;
+                    }
+                }
+                catch (...)
+                {
+                }
+            }
+            return result;
+        }
+
         int32_t __stdcall ScrollBarMeasureHook(void* self, Size available, Size* desired) noexcept
         {
             const lifetime::CallScope call;
@@ -234,12 +263,11 @@ namespace npx::discovery
             return (config->GuardFlags & kXfgEnabled) != 0;
         }
 
-        // Sostituisce la voce index della vtable dell'interfaccia abi con hook; l'originale si salva PRIMA dello scambio (una
-        // chiamata che arriva subito dopo lo trova già). Idempotente.
+        // Sostituisce la voce index di una vtable con hook; l'originale si salva PRIMA dello scambio (una chiamata che arriva
+        // subito dopo lo trova già). Idempotente.
         template <typename Fn>
-        bool PatchSlot(void* abi, size_t index, void* hook, Slot<Fn>& slot)
+        bool PatchEntry(void** vtable, size_t index, void* hook, Slot<Fn>& slot)
         {
-            void** vtable = *static_cast<void***>(abi);
             void** entry = vtable + index;
             void* const current = *entry;
             if (current == hook)
@@ -268,6 +296,13 @@ namespace npx::discovery
                 slot.entry = entry;
             }
             return swapped;
+        }
+
+        // La stessa cosa a partire da un oggetto (la sua interfaccia abi).
+        template <typename Fn>
+        bool PatchSlot(void* abi, size_t index, void* hook, Slot<Fn>& slot)
+        {
+            return PatchEntry(*static_cast<void***>(abi), index, hook, slot);
         }
 
         // Rimette la funzione originale nella voce, se è ancora la nostra.
@@ -441,6 +476,7 @@ namespace npx::discovery
         ok = RestoreSlot(g_menuItemType, reinterpret_cast<void*>(&MenuItemTypeHook)) && ok;
         ok = RestoreSlot(g_scrollBarMeasure, reinterpret_cast<void*>(&ScrollBarMeasureHook)) && ok;
         ok = RestoreSlot(g_scrollBarPeer, reinterpret_cast<void*>(&ScrollBarPeerHook)) && ok;
+        ok = RestoreSlot(g_tabViewMeasure, reinterpret_cast<void*>(&TabViewMeasureHook)) && ok;
         if (ok)
         {
             g_installed = false;
@@ -479,5 +515,61 @@ namespace npx::discovery
             NPX_LOG(L"Ricerca UI Automation in un'isola: errore 0x%08X.", static_cast<unsigned>(winrt::to_hresult()));
             return false;
         }
+    }
+
+    bool ProbeLayout(HWND island)
+    {
+        const HWND window = GetAncestor(island, GA_ROOT);
+        const DWORD thread = GetWindowThreadProcessId(island, nullptr);
+        RECT before{};
+        if (!g_installed.load() || !window || !thread || thread == GetCurrentThreadId() || IsIconic(window) || !GetWindowRect(island, &before) ||
+            before.right - before.left < 100 || IsRectEmpty(&before))
+        {
+            return false;
+        }
+        {
+            std::scoped_lock lock(g_installLock);
+            // Stessa vtable dell'aggancio a OnApplyTemplate, un'altra voce. Resta fino allo scaricamento della mod.
+            if (!g_tabViewTemplate.entry || !PatchEntry(g_tabViewTemplate.entry - kOnApplyTemplateSlot, kMeasureOverrideSlot,
+                                                        reinterpret_cast<void*>(&TabViewMeasureHook), g_tabViewMeasure))
+            {
+                return false;
+            }
+        }
+        const int width = before.right - before.left;
+        const int height = before.bottom - before.top;
+        const int nudged = width - MulDiv(2, static_cast<int>(GetDpiForWindow(island)), USER_DEFAULT_SCREEN_DPI); // (sotto 1 DIP XAML non rimisura)
+        const auto resize = [island, height](int newWidth) {
+            SetWindowPos(island, nullptr, 0, 0, newWidth, height,
+                         SWP_NOMOVE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+        };
+        g_layoutThread = thread;
+        resize(nudged);
+        const ULONGLONG deadline = GetTickCount64() + 400; // (le altre isole non hanno la barra: si aspetta poco)
+        while (g_layoutThread.load() && GetTickCount64() < deadline)
+        {
+            Sleep(5);
+        }
+        g_layoutThread = 0;
+        // La larghezza torna, a meno che intanto il Blocco note non l'abbia cambiata da sé. (Se il thread è occupato e il
+        // primo cambiamento è ancora in coda, questo gli va dietro.)
+        RECT now{};
+        if (GetWindowRect(island, &now) && now.bottom - now.top == height &&
+            (now.right - now.left == nudged || now.right - now.left == width))
+        {
+            resize(width);
+        }
+        // Solo adesso la barra si presenta: la mod deve partire dalle misure vere del Blocco note.
+        muxc::TabView tabView{ nullptr };
+        {
+            std::scoped_lock lock(g_layoutLock);
+            tabView = g_layoutTabView.get();
+            g_layoutTabView = nullptr;
+        }
+        if (tabView)
+        {
+            Notify(Kind::TabView, tabView);
+        }
+        return tabView != nullptr;
     }
 }

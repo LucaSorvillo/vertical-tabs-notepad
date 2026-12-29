@@ -149,6 +149,7 @@ $h = 0
 $devWindowsOurs = $false
 $reopenIsolated = $false
 try {
+    Use-BuildTray
     if ($Restart) { Restart-Notepad }
     if (-not (Get-NpProcess)) { throw 'Il Blocco note non è aperto.' }
     if (Test-Path $devWindows) { throw 'C''è già un dev-windows.txt (modalità sviluppo): rimuovilo prima del test.' }
@@ -482,7 +483,8 @@ try {
         Drag $bx $by ($bx + 80) ($by + 40) 15 25
         Start-Sleep -Milliseconds 500
         $wr2 = Get-WinRect $h
-        Check 'Trascinando la fascia in cima alla colonna la finestra si sposta' ([math]::Abs(($wr2.Left - $wr.Left) - 80) -le 4 -and [math]::Abs(($wr2.Top - $wr.Top) - 40) -le 4) "spostata di $($wr2.Left - $wr.Left),$($wr2.Top - $wr.Top)"
+        # (parte quando il trascinamento è riconosciuto, dopo qualche pixel: WindowLayout.cpp, DragDetect)
+        Check 'Trascinando la fascia in cima alla colonna la finestra si sposta' ([math]::Abs(($wr2.Left - $wr.Left) - 80) -le 6 -and [math]::Abs(($wr2.Top - $wr.Top) - 40) -le 6) "spostata di $($wr2.Left - $wr.Left),$($wr2.Top - $wr.Top)"
         Reset-CursorWatch
         $pr = Get-PanelRect $h
         $bx = $pr.X + [int]($pr.W / 2); $by = $pr.Y + [int](16 * $panelScale)
@@ -622,6 +624,21 @@ try {
         Start-Sleep -Milliseconds 800
         Check 'Rotella verticale: l''elenco scorre' ($scroll.Current.VerticalScrollPercent -lt $before - 1) ("{0:N1}% -> {1:N1}%" -f $before, $scroll.Current.VerticalScrollPercent)
         Reset-CursorWatch
+
+        # Le 20 schede vuote non servono più: si richiudono, così le prove seguenti ritrovano la finestra di prima
+        # (con l'elenco che scorre, righe e schede fuori vista non esistono per UI Automation)
+        $blankRows = { @(Get-PanelRows $h | Where-Object { $_.Current.Name.StartsWith($U) }) }
+        $scroll.SetScrollPercent(-1, 0)
+        Start-Sleep -Milliseconds 500
+        for ($i = 0; $i -lt 40 -and (& $blankRows).Count -gt 1; $i++) {
+            $row = (& $blankRows)[-1]
+            $count = (Get-PanelRows $h).Count
+            Select-Element $row
+            Wait-Until { Test-Selected $row } 3000 | Out-Null
+            Invoke-Element (Find-ByName $row (UiName 'Close tab' 'Chiudi scheda'))
+            Wait-Until { (Get-PanelRows $h).Count -lt $count } 3000 | Out-Null
+        }
+        Check 'Schede vuote in più richiuse' ((& $blankRows).Count -eq 1 -and (Get-NativeTabs $h).Count -eq (Get-PanelRows $h).Count) (Join-Order (Get-PanelOrder $h))
     }
 
     # --- Editor: la superficie di testo segue il contenitore ristretto -----------------------------
@@ -758,7 +775,9 @@ try {
     $hoverLog = { param([string]$Pattern, $Since) @(Get-ModLog 2000 $Pattern -Since $Since | Where-Object { $_ -match ":\s*$testTid\]" }).Count -gt 0 }
     Check 'Barre di scorrimento subito larghe sotto il mouse: adattate nella finestra di prova' (& $hoverLog 'ScrollBarHover: (\d+ barre di scorrimento si allargano subito|altre \d+ barre adattate)' $NpxTestStart)
     if ($RealInput) {
-        $fast = Measure-VScrollHover $h
+        # (a 900 ms la barra sarebbe larga anche con il ritardo di sistema: se non lo è, il movimento del mouse non le è
+        # arrivato, per esempio con Desktop remoto, e la misura non dice niente: si ripete)
+        foreach ($attempt in 1..3) { $fast = Measure-VScrollHover $h; if (-not $fast -or $fast.Late) { break }; Start-Sleep -Milliseconds 800 }
         Check '  mouse vero: a 200 ms la barra è già larga' ($fast -and $fast.Early -and $fast.Late) $(if ($fast) { $fast.Detail } else { 'barra non trovata' })
     }
     # "Disattiva lo scorrimento fluido" (WheelScroll): uno scatto di rotella sul testo sposta il documento in un colpo solo
@@ -827,7 +846,7 @@ try {
     Start-Sleep -Milliseconds 900
     $wrapSwitched = $false
     if (-not (Get-HScrollIsland $h)) { $wrapSwitched = Switch-WordWrap $h }
-    $hShown = Wait-Until { $null -ne (Get-HScrollIsland $h) }
+    $hShown = Wait-Until { $null -ne (Get-ScrollBarViewer $h -Horizontal) } # (il suo contenuto arriva un attimo dopo l'isola)
     Check 'Barra orizzontale presente (riga lunga, a capo automatico spento)' $hShown
     if ($hShown) {
         $hi = Get-HScrollIsland $h
@@ -892,8 +911,9 @@ try {
     # Righe più larghe della vista ("a capo automatico" spento): quando il documento passa dal "non ci sta in altezza" al
     # "ci sta" (qui: finestra più alta) la RichEdit mette come massimo verticale quello orizzontale, e la barra XAML mostra
     # una corsa che non esiste (rotella e trascinamento non muovono nulla). La mod la azzera; riaccorciando torna la vera.
+    # (40 righe: con la finestra alta quanto lo schermo ci devono stare, Windows non la lascia crescere oltre)
     $fasullo = Join-Path $NpxTestDir "${NpxTestPrefix}fasullo.txt"
-    Set-Content -LiteralPath $fasullo -Value (1..60 | ForEach-Object { "riga $_ " + ('abcdefghij' * 19) }) -Encoding UTF8
+    Set-Content -LiteralPath $fasullo -Value (1..40 | ForEach-Object { "riga $_ " + ('abcdefghij' * 19) }) -Encoding UTF8
     Open-FileInWindow $h $fasullo
     Start-Sleep -Milliseconds 900
     $wrapSwitched = $false
@@ -909,9 +929,16 @@ try {
     $start = & $vInfo
     $phantomStart = Get-Date
     $wrFix = Get-WinRect $h
-    # Più alta di quanto serve perché il documento ci stia (se già ci sta, basta il controllo)
-    $grow = if ($start.VPage -gt 0 -and $start.VMax -ge $start.VPage) { $start.VMax - $start.VPage + 120 } else { 0 }
-    if ($grow -gt 0) { [void][NpxPos]::SetWindowPos([IntPtr]$h, [IntPtr]::Zero, $wrFix.Left, $wrFix.Top, $wrFix.Right - $wrFix.Left, $wrFix.Bottom - $wrFix.Top + $grow, 0x0014) }
+    $resize = { param([int]$Height) [void][NpxPos]::SetWindowPos([IntPtr]$h, [IntPtr]::Zero, $wrFix.Left, $wrFix.Top, $wrFix.Right - $wrFix.Left, $Height, 0x0014) }
+    $short = $tall = $wrFix.Bottom - $wrFix.Top
+    if ($start.VPage -gt 0 -and $start.VMax -ge $start.VPage) { $tall += $start.VMax - $start.VPage + 120 } # più alta di quanto serve
+    else { # ci sta già: la finestra prima si accorcia, poi torna com'era
+        $short = [int]($tall * 0.55)
+        & $resize $short
+        Wait-Until { $i = & $vInfo; $i.VPage -gt 0 -and $i.VMax -ge $i.VPage } 4000 | Out-Null
+        $start = & $vInfo
+    }
+    & $resize $tall
     $fixed = Wait-Until { $i = & $vInfo; $i.VPage -eq 0 -or $i.VMax -lt $i.VPage } 4000
     # Diagnostica: righe, posizione interna della RichEdit, altezza della superficie, righe di ScrollRangeFix nel registro
     $phantomDiag = ''
@@ -925,7 +952,7 @@ try {
         $srf = @(Get-ModLog 200 'ScrollRangeFix' -Since $phantomStart | ForEach-Object { ($_ -split '\] ', 2)[1] }) -join ' / '
         $phantomDiag = "; righe {0}, scroll y {1}, superficie alta {2}; registro: {3}" -f [int64]$lineCount, $(if ($diagPos) { $diagPos.Y } else { '?' }), ($diagRect.Bottom - $diagRect.Top), $(if ($srf) { $srf } else { 'niente' })
     }
-    Check 'Documento a righe larghe che ci sta in altezza: nessuna corsa verticale fasulla' $fixed ("all'inizio {0}; finestra +{1} px: {2}; barra XAML {3}{4}" -f $start.Text, $grow, (& $vInfo).Text, $(if (Get-ScrollBarViewer $h) { 'visibile' } else { 'nascosta' }), $phantomDiag)
+    Check 'Documento a righe larghe che ci sta in altezza: nessuna corsa verticale fasulla' $fixed ("finestra alta {0} px: {1}; {2} px: {3}; barra XAML {4}{5}" -f $short, $start.Text, $tall, (& $vInfo).Text, $(if (Get-ScrollBarViewer $h) { 'visibile' } else { 'nascosta' }), $phantomDiag)
     # E la rotella non lo porta nel vuoto (senza corsa le righe non si muovono; il ripiego a pixel andava oltre la fine)
     $fitsSurface = [NpxKit]::FindWindowEx([IntPtr](Get-EditorRect $h).Hwnd, [IntPtr]::Zero, 'RichEditD2DPT', [NullString]::Value)
     $fitsProbe = New-RichScrollProbe $fitsSurface
@@ -939,13 +966,12 @@ try {
         Check '  la rotella non lo sposta nel vuoto' ($null -ne $y0 -and $y1 -eq $y0) ("y {0} -> {1} dopo 3 scatti" -f $y0, $y1)
     }
     finally { Remove-RichScrollProbe $fitsProbe }
-    if ($grow -gt 0) {
-        [void][NpxPos]::SetWindowPos([IntPtr]$h, [IntPtr]::Zero, $wrFix.Left, $wrFix.Top, $wrFix.Right - $wrFix.Left, $wrFix.Bottom - $wrFix.Top, 0x0014)
-        $back = Wait-Until { $i = & $vInfo; $i.VPage -gt 0 -and $i.VMax -ge $i.VPage -and $i.VMax -ne $i.HMax } 4000
-        $surfaceFix = [IntPtr](Get-EditorScroll $h).Surface
-        $p0 = (Get-EditorScroll $h).Pos; [void][NpxKit]::SendMessage($surfaceFix, 0x0115, [IntPtr]1, [IntPtr]::Zero); Start-Sleep -Milliseconds 300; $p1 = (Get-EditorScroll $h).Pos
-        Check '  finestra di nuovo corta: torna la corsa vera e il testo scorre' ($back -and $p1 -gt $p0) ("{0}; SB_LINEDOWN {1} -> {2}" -f (& $vInfo).Text, $p0, $p1)
-    }
+    & $resize $short
+    $back = Wait-Until { $i = & $vInfo; $i.VPage -gt 0 -and $i.VMax -ge $i.VPage -and $i.VMax -ne $i.HMax } 4000
+    $surfaceFix = [IntPtr](Get-EditorScroll $h).Surface
+    $p0 = (Get-EditorScroll $h).Pos; [void][NpxKit]::SendMessage($surfaceFix, 0x0115, [IntPtr]1, [IntPtr]::Zero); Start-Sleep -Milliseconds 300; $p1 = (Get-EditorScroll $h).Pos
+    Check '  finestra di nuovo corta: torna la corsa vera e il testo scorre' ($back -and $p1 -gt $p0) ("{0}; SB_LINEDOWN {1} -> {2}" -f (& $vInfo).Text, $p0, $p1)
+    & $resize ($wrFix.Bottom - $wrFix.Top)
     if ($wrapSwitched) { Switch-WordWrap $h | Out-Null }
     Select-Element (Find-PanelRow $h 'npx-test-1')
     Wait-Until { (Get-SelectedNative $h) -eq 'npx-test-1' } | Out-Null
@@ -1023,31 +1049,36 @@ try {
     # la barra verticale e 16 DIP): con la colonna la tabella usciva a destra di quanto è larga la colonna. La mod gli fa
     # togliere la colonna (EditorWidth.cpp): la tabella sta nell'editor con il margine destro del Blocco note originale, a
     # colonna espansa e compressa (il Blocco note la ridisegna al giro di layout che la mod gli chiede).
-    $tabella = Join-Path $NpxTestDir "${NpxTestPrefix}tabella.md"
-    Set-Content -LiteralPath $tabella -Encoding UTF8 -Value @('# Prova tabella', '', '| Colonna A | Colonna B | Colonna C | Colonna D |', '|---|---|---|---|',
-        '| uno | due | tre | quattro |', '| cinque | sei | sette | otto |', '', 'Fine del documento.')
-    Open-FileInWindow $h $tabella
-    Start-Sleep -Milliseconds 2500
-    $tableExpanded = Measure-MarkdownTable $h
-    $viewSwitched = $false
-    if ($tableExpanded.Rows -eq 0 -and (Set-MarkdownView $h (UiName 'Formatted' 'Formattato'))) {
-        $viewSwitched = $true # vista Syntax dell'utente: Formatted per la prova, poi di nuovo Syntax
-        Start-Sleep -Milliseconds 1500
-        $tableExpanded = Measure-MarkdownTable $h
+    if ((Test-MarkdownFormatting $h) -eq $false) {
+        Write-Warning 'Formattazione spenta nelle impostazioni del Blocco note: controlli sulle tabelle Markdown saltati.'
     }
-    Check 'Tabella Markdown (Formatted) dentro l''editor, a colonna espansa' $tableExpanded.Fits (Format-MarkdownTable $tableExpanded)
-    Invoke-PanelToggle $h $true
-    Wait-Stable { (Get-IniValue 'Collapsed') -eq '1' } | Out-Null
-    Start-Sleep -Milliseconds 2000
-    $tableCollapsed = Measure-MarkdownTable $h
-    Check '  a colonna compressa: più larga, sempre dentro' ($tableCollapsed.Fits -and $tableCollapsed.Width -gt $tableExpanded.Width + 50) (Format-MarkdownTable $tableCollapsed)
-    Invoke-PanelToggle $h $false
-    Wait-Stable { (Get-IniValue 'Collapsed') -eq '0' } | Out-Null
-    Start-Sleep -Milliseconds 2000
-    $tableBack = Measure-MarkdownTable $h
-    Check '  di nuovo espansa: come prima' ($tableBack.Fits -and [Math]::Abs($tableBack.Width - $tableExpanded.Width) -le 3) (Format-MarkdownTable $tableBack)
-    if ($viewSwitched) { [void](Set-MarkdownView $h (UiName 'Syntax' 'Sintassi')) }
-    Close-PanelTab $h "${NpxTestPrefix}tabella"
+    else {
+        $tabella = Join-Path $NpxTestDir "${NpxTestPrefix}tabella.md"
+        Set-Content -LiteralPath $tabella -Encoding UTF8 -Value @('# Prova tabella', '', '| Colonna A | Colonna B | Colonna C | Colonna D |', '|---|---|---|---|',
+            '| uno | due | tre | quattro |', '| cinque | sei | sette | otto |', '', 'Fine del documento.')
+        Open-FileInWindow $h $tabella
+        Start-Sleep -Milliseconds 2500
+        $tableExpanded = Measure-MarkdownTable $h
+        $viewSwitched = $false
+        if ($tableExpanded.Rows -eq 0 -and (Set-MarkdownView $h (UiName 'Formatted' 'Formattato'))) {
+            $viewSwitched = $true # vista Syntax dell'utente: Formatted per la prova, poi di nuovo Syntax
+            Start-Sleep -Milliseconds 1500
+            $tableExpanded = Measure-MarkdownTable $h
+        }
+        Check 'Tabella Markdown (Formatted) dentro l''editor, a colonna espansa' $tableExpanded.Fits (Format-MarkdownTable $tableExpanded)
+        Invoke-PanelToggle $h $true
+        Wait-Stable { (Get-IniValue 'Collapsed') -eq '1' } | Out-Null
+        Start-Sleep -Milliseconds 2000
+        $tableCollapsed = Measure-MarkdownTable $h
+        Check '  a colonna compressa: più larga, sempre dentro' ($tableCollapsed.Fits -and $tableCollapsed.Width -gt $tableExpanded.Width + 50) (Format-MarkdownTable $tableCollapsed)
+        Invoke-PanelToggle $h $false
+        Wait-Stable { (Get-IniValue 'Collapsed') -eq '0' } | Out-Null
+        Start-Sleep -Milliseconds 2000
+        $tableBack = Measure-MarkdownTable $h
+        Check '  di nuovo espansa: come prima' ($tableBack.Fits -and [Math]::Abs($tableBack.Width - $tableExpanded.Width) -le 3) (Format-MarkdownTable $tableBack)
+        if ($viewSwitched) { [void](Set-MarkdownView $h (UiName 'Syntax' 'Sintassi')) }
+        Close-PanelTab $h "${NpxTestPrefix}tabella"
+    }
     Select-Element (Find-PanelRow $h 'npx-test-1')
     Wait-Until { (Get-SelectedNative $h) -eq 'npx-test-1' } | Out-Null
 
@@ -1067,8 +1098,8 @@ try {
         # Colore dei titoli sullo schermo: schede orizzontali (ora visibili) contro le righe misurate prima
         if ($panelTextNormal -and $panelTextSelected) {
             Start-Sleep -Milliseconds 400
-            # Solo schede orizzontali sullo schermo: con -RealInput le 20 schede vuote aggiunte prima fanno uscire
-            # dalla striscia alcune schede di prova (rettangolo vuoto o fuori dalla finestra)
+            # Solo schede orizzontali sullo schermo: con molte schede alcune escono dalla striscia (rettangolo vuoto o
+            # fuori dalla finestra)
             $wr = Get-WinRect $h
             $onScreen = { param($name) $t = Find-NativeTab $h $name; if (-not $t) { return $false }; $b = $t.Current.BoundingRectangle
                 -not $b.IsEmpty -and -not [double]::IsInfinity($b.X) -and $b.Width -gt 20 -and $b.X -ge $wr.Left -and $b.X + $b.Width -le $wr.Right }
@@ -1104,7 +1135,7 @@ try {
     }
 }
 catch {
-    Check 'Esecuzione completa' $false $_.Exception.Message
+    Check 'Esecuzione completa' $false "$($_.Exception.Message) (riga $($_.InvocationInfo.ScriptLineNumber))"
 }
 finally {
     Mouse-Up; Mouse-Up 'Right'
@@ -1144,6 +1175,7 @@ finally {
         if ($onlyTestWindow) { Start-Sleep -Milliseconds 1500 }
         Remove-Item -LiteralPath $devWindows -ErrorAction SilentlyContinue
     }
+    Start-UserTray
 }
 
 $failed = @($results | Where-Object { -not $_.Ok }).Count

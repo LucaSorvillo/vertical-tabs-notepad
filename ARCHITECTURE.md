@@ -22,7 +22,8 @@ windows.
 ## Launcher (`src/launcher`)
 
 - `main.cpp`: tray icon and menu, settings, "start with Windows" (`HKCU\...\Run`), command line
-  (`--exit`, `--exit --keep-mods`, `--inject`, `--inject-pid <pid>`, `--reopen-tab`, `--dump`).
+  (`--exit`, `--exit --keep-mods`, `--inject`, `--inject-pid <pid>`, `--reopen-tab`, `--dump`; the setup adds
+  `--updated` or `--update-failed` after an update).
 - `Injector.cpp`: finds Notepad processes (Toolhelp snapshots, checked again when the shell hook reports a new
   window) and skips those that already have the module. The DLL is copied to
   `%LOCALAPPDATA%\VTabsNotepad\runtime\<stamp>\` (stamp = time and size of the file) and that copy is loaded
@@ -31,6 +32,8 @@ windows.
   (`Local\VTabsNotepad.Inject.<pid>`) guards "already loaded? then inject" (two injections at once would leave two
   references to the DLL), and every 2 s the tray checks that the processes it handled still have the module (it
   injects it again, at most 3 times per process).
+- `Updater.cpp`, `UpdateDialog.cpp`: the check for a new version when the app starts, the window that offers it, download
+  and installation (see [Updates](#updates-updatercpp-updatedialogcpp)).
 - `TrayIcon.cpp`: the monochrome icon, drawn with GDI+ at the exact size for the current DPI and theme.
 
 ## Shared code (`src/common`)
@@ -38,6 +41,49 @@ windows.
 `Settings` reads and writes `settings.ini`. The module reads it too: it watches the data folder
 (`FindFirstChangeNotificationW`) and applies the new settings as soon as the tray menu changes them. `Shared`
 holds paths and names shared by launcher and module.
+
+## Updates (`Updater.cpp`, `UpdateDialog.cpp`)
+
+These files are identical in VTabsExplorer and VTabsNotepad. What differs (name, repository, data folder, language)
+comes from `main.cpp` in `vtupdate::App`.
+
+- **Check.** 15 s after the tray app starts, a thread asks for
+  `https://github.com/<repository>/releases/latest/download/update.txt`. It uses WinHTTP asynchronously, so closing the app
+  or cancelling a download never waits for the network. The `User-Agent` is `VTabsNotepad/<version>`; nothing else is sent.
+  With no network, or with an answer that isn't valid, it tries again after 1, 3, 10, 30 and 60 minutes, then at the
+  next start. Only an installed copy checks (`unins000.exe` next to the executable). The running version is the one in the
+  executable's own resources.
+- **`update.txt`** is attached to every release: app, version, name, size and SHA-256 of the setup, one line of news in
+  English and in Italian, and as its last line an ECDSA P-256 signature of everything above. The public key is in
+  `Updater.cpp`. The private key is in the Windows key store of the PC that publishes, never in the repository or on
+  GitHub, so somebody who got into the GitHub account couldn't make the app install anything. A file with a wrong
+  signature, of the other app, or with something after the signature is discarded.
+- **Window.** A dialog with standard Windows controls, so the keyboard, screen readers and scaling work, painted in light
+  or dark. It comes to the front without being activated. It waits while a program is full screen
+  (`SHQueryUserNotificationState`), and a mutex shared by the two apps (`Local\VTabs.UpdatePrompt`) shows one window at
+  a time. It runs on its own thread.
+- **Installation.** The setup is saved in `update\` in the data folder. Its hash is computed through a handle that stays
+  open, without write sharing, until the setup has started: the file that runs is the file that was checked. The setup runs
+  with `/VERYSILENT /UPDATE=1 /DIR=<the app's folder>`. With `/UPDATE=1` it leaves the options, the Start menu and "start with
+  Windows" alone. It sends `--exit` to the app, then waits, for 2 minutes at most, for its mutex and until the executable
+  and the module can both be replaced. Only then does it copy the files and start the new version with `--updated`, which
+  shows a notification. If it can't, it changes nothing and starts the previous version again with `--update-failed`. With either
+  option the app waits for a previous tray app that is still closing.
+- **Module.** Every tray app ends up with its own module in the open windows. When it starts, it compares the paths of the
+  modules already loaded with its own copy in `runtime\`. If one belongs to another version, it leaves (or creates)
+  `tray-exited.txt` until that module has gone (three readings in a row, because a module list can be unreadable for a
+  moment). Then it deletes the file and injects its own (`TurnModsOn` in `main.cpp`). It usually takes less than a second. If
+  the old module is still there after 75 s, it goes back to work, and a notification asks to close Notepad and open it again.
+- **Hardening.** The tray app reads data from the network, so its executable is built with Control Flow Guard and marked as
+  compatible with the processor's shadow stack (CET). The module isn't: it runs inside Notepad, under its rules.
+- **Publishing.** `tools\New-UpdateFile.ps1 -NotesEn … -NotesIt …` writes `dist\update.txt` for the setup in `dist` and signs
+  it. With that setup installed and running, `tools\Watch-Defender.ps1` then watches Microsoft Defender for 40 minutes: the
+  verdict of its online service comes minutes after a new file is first seen, and a scan on the PC doesn't predict it. The
+  release is prepared as a draft with both files attached, then published, so nobody finds it half ready.
+- **Tests.** `tools\test\Test-Update.ps1` installs a test copy with another name and `AppId`, lowers its version number and
+  serves `update.txt` and the setup from a local server. `dev-update.txt` in the data folder gives the app its port: the
+  address is always `127.0.0.1`. The signature is still checked, and test files have a different first line, which the app
+  refuses from GitHub.
 
 ## Module (`src/mod`)
 
@@ -54,6 +100,12 @@ the method tables (vtables) of public WinUI interfaces, once per process, on a w
   `GetAutomationControlTypeCore` of the `TabViewItem` and `MenuBarItem` peers and `OnCreateAutomationPeer` of
   `NotepadXamlUI.ScrollBar` (it has no peer of its own, so XAML asks again at every visit). Outside our searches
   these hooks do nothing.
+- `IFrameworkElementOverrides::MeasureOverride` of `TabView`, only if that search finds nothing. Because of a bug in
+  Windows' `UIAutomationCore.dll`, a window can stop answering UI Automation for good. `ProbeLayout` then makes the island
+  2 DIP narrower for a moment: XAML measures its content again, and the tab bar presents itself. The module starts working
+  on it when the island has its own width back. The scrollbars present themselves as soon as the module moves them. The menu
+  bar doesn't (XAML measures it without going through the vtable): it still moves to the title row, but it keeps Notepad's
+  color and its empty parts don't drag the window.
 
 Every hook calls the original first and keeps only a weak reference; the rest happens on the window's thread. An
 island that appears or becomes visible later (the vertical scrollbar, the find bar) is searched once. Until 1.2.3
@@ -128,7 +180,8 @@ to `TabsBar`, `TabItemViewModel` and their commands (`ReorderTab`, `SelectTabByT
 
   A step that cannot complete is retried at most every 2 s; if the tray starts again first, the module resumes.
   The thread that reopens a closed tab holds its own reference to the DLL until it ends. A missing `settings.ini`
-  counts as Exit too (data deleted when uninstalling). The launcher deletes `tray-exited.txt` when it starts;
+  counts as Exit too (data deleted when uninstalling). The launcher deletes `tray-exited.txt` when it starts,
+  after waiting for a module of another version to leave (see [Updates](#updates-updatercpp-updatedialogcpp));
   `--exit --keep-mods` (build and test scripts) exits without it. Updates take effect without restarting Notepad.
 - **Work never nested in our own code** (`ThreadWork` in `ModCore.cpp`). The dispatcher can run a queued job while
   the window thread waits inside our code (for example in `SetWindowPos` on an editor window, which belongs to
@@ -150,7 +203,7 @@ Setup detects the UI language; `ShowLanguageDialog=no`, English first). The test
 ## Data files
 
 All in `%LOCALAPPDATA%\VTabsNotepad`: `settings.ini`, `tab-colors.ini`, `closed-tabs.txt`, `logs\`,
-`runtime\`, and `tray-exited.txt` while the app is closed with Exit. The [README](README.md#privacy) lists what each one contains.
+`runtime\`, `update\` while a new version is being installed, and `tray-exited.txt` while the app is closed with Exit. The [README](README.md#privacy) lists what each one contains.
 
 ## Build and tests
 
@@ -162,4 +215,8 @@ All in `%LOCALAPPDATA%\VTabsNotepad`: `settings.ini`, `tab-colors.ini`, `closed-
   Notepad depends on, and on `NotepadXamlUI.winmd`. It rebuilds the projections when one of them changes.
 - `installer\VTabsNotepad.iss` is the Inno Setup script: per-user install, no admin rights, English and Italian.
 - `tools\test\Run-Tests.ps1` contains the end-to-end tests: real Notepad windows, UI Automation, and
-  `VTabsNotepadUiaTool.exe` for context menus.
+  `VTabsNotepadUiaTool.exe` for context menus. They test the build in `build\bin`: if another copy is running (the
+  installed one), the build takes its place and the other one comes back at the end.
+- `tools\test\Test-Discovery.ps1` closes the app with Exit and starts it again: everything must leave the open windows and
+  come back exactly where it was. With `-NoUia` (`dev-nouia.txt` in the data folder) as if UI Automation didn't answer.
+- `tools\test\Test-Update.ps1` tests the updates, from the window to the installation, with a local server.

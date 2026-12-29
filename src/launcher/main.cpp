@@ -11,11 +11,13 @@
 //   VTabsNotepad.exe --reopen-tab  riapre la scheda chiusa nella finestra attiva (come Ctrl+Maiusc+T)
 //   VTabsNotepad.exe --exit     chiude l'istanza della tray in esecuzione (come "Esci": la mod si spegne nei Notepad aperti)
 //   VTabsNotepad.exe --exit --keep-mods  (compilazione, prove) chiude la tray lasciando la mod accesa
+//   VTabsNotepad.exe --updated, --update-failed  (installer) avvia la tray e dice com'è andato l'aggiornamento
 
 #include "Injector.h"
 #include "Settings.h"
 #include "Shared.h"
 #include "TrayIcon.h"
+#include "Updater.h"
 
 #include <shellapi.h>
 #include <shlobj.h>
@@ -36,6 +38,12 @@ namespace
     constexpr UINT WM_TRAY = WM_APP + 1;
     constexpr UINT_PTR kScanTimer = 1;
     constexpr UINT kScanIntervalMs = 2000;
+    constexpr UINT_PTR kReplaceTimer = 2;
+    // Quanto si aspetta che esca la mod di un'altra versione. Di solito meno di un secondo, ma con un suo menu aperto aspetta, e se
+    // non trova come agganciarsi (Windows o Blocco note cambiati) fino alla 1.3.1 guarda una volta al minuto.
+    constexpr ULONGLONG kReplaceMs = 75'000;
+    // Letture di fila senza trovarla: una sola può sbagliare (mentre un processo carica moduli l'elenco a volte non si legge).
+    constexpr int kReadingsWithout = 3;
     constexpr wchar_t kTrayGlyph = L'\xE90C'; // "DockLeft": solo se l'icona a contorno non si disegna
 
     enum MenuId : UINT
@@ -50,13 +58,11 @@ namespace
         IdDevMode,
         IdExit,
         IdExitKeepMods, // --exit --keep-mods (non nel menu)
+        IdUpdateNow,    // in fondo: i numeri di quelle prima li usano i test
+        IdCheckUpdates,
     };
 
     bool g_modsOffOnExit = false; // "Esci" (non --keep-mods)
-
-    // "Esci": la mod si spegne in tutte le finestre del Blocco note aperte (vede comparire il file nella cartella dei dati), come
-    // se le funzioni fossero spente dal menu; le impostazioni restano quelle scelte. Si riaccende quando la tray riparte.
-    void SignalModsOff();
 
     // dev-windows.txt limita la mod alle finestre di prova: se resta lì per sbaglio, la feature
     // sembra non funzionare. Il launcher lo segnala e permette di rimuoverlo.
@@ -68,8 +74,14 @@ namespace
     UINT g_taskbarCreatedMsg = 0;
     UINT g_shellHookMsg = 0;
     HICON g_icon = nullptr;
+    vtupdate::Updater g_updater;
     std::set<std::pair<DWORD, ULONGLONG>> g_handled; // (pid, ora di creazione) già gestiti
     std::map<std::pair<DWORD, ULONGLONG>, int> g_reinjected; // mod sparita e rimessa (al più 3 volte per processo)
+    // All'avvio la tray guarda se nel Blocco note aperto c'è la mod di un'altra versione (app appena aggiornata), e la toglie. Finché
+    // non ha finito non ne inietta nessuna: ogni tray si ritrova con la sua.
+    bool g_replacing = false;
+    ULONGLONG g_replaceStart = 0; // quando l'ha trovata (0 = non c'era)
+    int g_readingsWithout = 0;
 
     void LauncherLog(const wchar_t* format, ...)
     {
@@ -153,11 +165,51 @@ namespace
         InjectLock& operator=(InjectLock const&) = delete;
     };
 
+    // La mod si toglie da tutte le finestre del Blocco note aperte, come con "Esci" (vede comparire il file nella cartella dei
+    // dati); le impostazioni restano quelle scelte. Rientra quando una tray riparte.
+    bool SignalModsOff()
+    {
+        const HANDLE file = CreateFileW(npx::TrayExitedPath().c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, CREATE_ALWAYS,
+                                        FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE)
+        {
+            return false;
+        }
+        static const char kText[] = "VTabsNotepad closed with Exit: the mod is off until the tray starts again.\r\n";
+        DWORD written = 0;
+        WriteFile(file, kText, sizeof(kText) - 1, &written, nullptr);
+        CloseHandle(file);
+        return true;
+    }
+
+    // Un Blocco note aperto ha la mod di un'altra versione?
+    bool IsOtherModLoaded()
+    {
+        std::wstring dll;
+        for (auto const& process : npx::FindNotepadProcesses())
+        {
+            std::wstring loaded;
+            if (npx::GetModState(process.pid, &loaded) != npx::ModState::Loaded)
+            {
+                continue;
+            }
+            if (dll.empty())
+            {
+                dll = npx::PrepareModDll(ExeDirectory() + L"\\" + npx::kModDllName);
+            }
+            if (!dll.empty() && !npx::EqualsIgnoreCase(loaded, dll))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     // Inietta la mod in un processo Notepad, se non è già stato fatto.
     void HandleProcess(DWORD pid)
     {
         const std::pair key{ pid, ProcessCreationTime(pid) };
-        if (g_handled.contains(key))
+        if (g_replacing || g_handled.contains(key))
         {
             return;
         }
@@ -195,6 +247,10 @@ namespace
 
     void ScanProcesses()
     {
+        if (g_replacing)
+        {
+            return;
+        }
         const auto processes = npx::FindNotepadProcesses();
 
         // Dimentica i processi terminati. In quelli gestiti la mod deve esserci ancora: se non c'è (si è tolta per un
@@ -317,6 +373,19 @@ namespace
         g_icon = icon;
     }
 
+    // Fumetto della tray, per gli aggiornamenti: com'è andata, o cosa manca.
+    void ShowNotice(HWND hwnd, std::wstring const& text, DWORD icon)
+    {
+        NOTIFYICONDATAW data{ sizeof(data) };
+        data.hWnd = hwnd;
+        data.uID = 1;
+        data.uFlags = NIF_INFO;
+        data.dwInfoFlags = icon;
+        wcscpy_s(data.szInfoTitle, npx::kAppName);
+        wcsncpy_s(data.szInfo, text.c_str(), _TRUNCATE);
+        Shell_NotifyIconW(NIM_MODIFY, &data);
+    }
+
     void RemoveTrayIcon(HWND hwnd)
     {
         NOTIFYICONDATAW data{ sizeof(data) };
@@ -330,6 +399,11 @@ namespace
         const npx::Settings settings = npx::Settings::Load();
 
         HMENU menu = CreatePopupMenu();
+        if (const std::wstring version = g_updater.Available(); !version.empty())
+        {
+            AppendMenuW(menu, MF_STRING, IdUpdateNow, (npx::Tr(L"Update to version ", L"Aggiorna alla versione ") + version + L"\x2026").c_str());
+            AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        }
         AppendMenuW(menu, MF_STRING | (settings.verticalTabs ? MF_CHECKED : 0), IdVerticalTabs, npx::Tr(L"Vertical tabs", L"Schede verticali"));
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(menu, MF_STRING | (settings.backToTop ? MF_CHECKED : 0), IdBackToTop, npx::Tr(L"Back-to-top button", L"Pulsante «Torna su»"));
@@ -337,6 +411,11 @@ namespace
         AppendMenuW(menu, MF_STRING | (settings.noSmoothScroll ? MF_CHECKED : 0), IdNoSmoothScroll, npx::Tr(L"Turn off smooth scrolling", L"Disattiva lo scorrimento fluido"));
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(menu, MF_STRING | (IsAutostartEnabled() ? MF_CHECKED : 0), IdAutostart, npx::Tr(L"Start with Windows", L"Avvia con Windows"));
+        if (g_updater.Active())
+        {
+            AppendMenuW(menu, MF_STRING | (settings.checkUpdates ? MF_CHECKED : 0), IdCheckUpdates,
+                        npx::Tr(L"Check for updates at startup", L"Controlla gli aggiornamenti all'avvio"));
+        }
         AppendMenuW(menu, MF_STRING, IdOpenData, npx::Tr(L"Open settings and log folder", L"Apri cartella impostazioni e log"));
         AppendMenuW(menu, MF_STRING, IdDumpTree, npx::Tr(L"Export XAML tree (diagnostics)", L"Esporta albero XAML (diagnostica)"));
         if (IsDevModeActive())
@@ -378,6 +457,15 @@ namespace
         case IdAutostart:
             SetAutostart(!IsAutostartEnabled());
             break;
+        case IdUpdateNow:
+            g_updater.ShowPrompt();
+            break;
+        case IdCheckUpdates:
+            settings.checkUpdates = !settings.checkUpdates;
+            settings.Save();
+            LauncherLog(L"Controllo degli aggiornamenti all'avvio: %s.", settings.checkUpdates ? L"sì" : L"no");
+            g_updater.SetEnabled(settings.checkUpdates);
+            break;
         case IdOpenData:
             ShellExecuteW(hwnd, L"open", npx::DataDirectory().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
             break;
@@ -403,20 +491,55 @@ namespace
         }
     }
 
-    void SignalModsOff()
+    // All'avvio della tray. Dopo "Esci" la mod che è ancora nel Blocco note si riaccende (vede sparire il file); quella di
+    // un'altra versione invece deve finire di uscire: se si riaccendesse, resterebbe lei fino alla chiusura del Blocco note.
+    void TurnModsOn(HWND hwnd)
     {
-        const HANDLE file = CreateFileW(npx::TrayExitedPath().c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, CREATE_ALWAYS,
-                                        FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (file == INVALID_HANDLE_VALUE)
+        const bool other = IsOtherModLoaded();
+        if (other)
         {
-            LauncherLog(L"Esci: segnale per la mod non scritto (%lu): la mod resta accesa fino alla chiusura del Blocco note.", GetLastError());
+            g_readingsWithout = 0;
+            if (!g_replaceStart)
+            {
+                LauncherLog(L"Nel Blocco note aperto c'è la mod di un'altra versione: la si toglie, poi entra questa.");
+                SignalModsOff();
+                g_replaceStart = GetTickCount64();
+            }
+            if (GetTickCount64() - g_replaceStart < kReplaceMs)
+            {
+                return; // si riguarda al prossimo scatto del timer
+            }
+        }
+        else if (++g_readingsWithout < kReadingsWithout)
+        {
             return;
         }
-        static const char kText[] = "VTabsNotepad closed with Exit: the mod is off until the tray starts again.\r\n";
-        DWORD written = 0;
-        WriteFile(file, kText, sizeof(kText) - 1, &written, nullptr);
-        CloseHandle(file);
-        LauncherLog(L"Esci: la mod si spegne nelle finestre del Blocco note aperte.");
+        const std::wstring exited = npx::TrayExitedPath();
+        const bool off = GetFileAttributesW(exited.c_str()) != INVALID_FILE_ATTRIBUTES;
+        if (off && !DeleteFileW(exited.c_str()))
+        {
+            return; // lo tiene aperto un altro programma, e finché c'è la mod che entra si toglie da sé: si riprova
+        }
+        KillTimer(hwnd, kReplaceTimer);
+        g_replacing = false;
+        if (other)
+        {
+            LauncherLog(L"La mod dell'altra versione non è uscita: resta fino alla chiusura del Blocco note.");
+            if (npx::Settings::Load().verticalTabs)
+            {
+                ShowNotice(hwnd,
+                           npx::Tr(L"The open Notepad windows still have the vertical tabs of the previous version. To get the new ones, close "
+                                   L"Notepad and open it again.",
+                                   L"Nelle finestre aperte del Blocco note ci sono ancora le schede verticali della versione precedente. Per "
+                                   L"avere quelle nuove chiudi il Blocco note e riaprilo."),
+                           NIIF_WARNING);
+            }
+        }
+        else if (off)
+        {
+            LauncherLog(L"La mod si riaccende nelle finestre del Blocco note aperte.");
+        }
+        ScanProcesses();
     }
 
     LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
@@ -427,7 +550,9 @@ namespace
             g_shellHookMsg = RegisterWindowMessageW(L"SHELLHOOK");
             RegisterShellHookWindow(hwnd);
             UpdateTrayIcon(hwnd, NIM_ADD);
-            ScanProcesses();
+            g_replacing = true;
+            SetTimer(hwnd, kReplaceTimer, 150, nullptr);
+            TurnModsOn(hwnd);
             SetTimer(hwnd, kScanTimer, kScanIntervalMs, nullptr);
             return 0;
 
@@ -435,6 +560,10 @@ namespace
             if (wParam == kScanTimer)
             {
                 ScanProcesses();
+            }
+            else if (wParam == kReplaceTimer)
+            {
+                TurnModsOn(hwnd);
             }
             return 0;
 
@@ -469,6 +598,7 @@ namespace
 
         case WM_DESTROY:
             KillTimer(hwnd, kScanTimer);
+            KillTimer(hwnd, kReplaceTimer);
             DeregisterShellHookWindow(hwnd);
             RemoveTrayIcon(hwnd);
             PostQuitMessage(0);
@@ -529,6 +659,25 @@ namespace
         LocalFree(args);
         return value;
     }
+
+    // Avviata dall'installer (--updated, --update-failed) mentre la tray di prima si sta ancora chiudendo, per esempio perché il
+    // Blocco note non risponde: la si aspetta, altrimenti non ne resterebbe nessuna. Torna false se ce n'è una in funzione.
+    bool WaitForPreviousTray(HANDLE mutex)
+    {
+        for (const ULONGLONG start = GetTickCount64();;)
+        {
+            const DWORD result = WaitForSingleObject(mutex, 500);
+            if (result != WAIT_TIMEOUT)
+            {
+                return result == WAIT_OBJECT_0 || result == WAIT_ABANDONED; // ora il mutex è di questa
+            }
+            // Chi si sta chiudendo non ha più la finestra, o sta per toglierla.
+            if (FindWindowW(kWindowClass, nullptr) && GetTickCount64() - start > 60'000)
+            {
+                return false;
+            }
+        }
+    }
 }
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
@@ -570,12 +719,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
         return 0;
     }
 
+    const bool updateFailed = HasArgument(L"--update-failed");
+    const bool updated = HasArgument(L"--updated");
     HANDLE mutex = CreateMutexW(nullptr, TRUE, kMutexName);
-    if (GetLastError() == ERROR_ALREADY_EXISTS)
+    if (GetLastError() == ERROR_ALREADY_EXISTS && !((updated || updateFailed) && WaitForPreviousTray(mutex)))
     {
-        // Già in esecuzione: si limita a iniettare eventuali nuovi Notepad.
-        ScanProcesses();
-        return 0;
+        return 0; // già in esecuzione: i Blocco note nuovi li vede quella
     }
 
     // Crea settings.ini con i valori predefiniti, così è facile modificarlo a mano.
@@ -583,9 +732,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     {
         npx::Settings{}.Save();
     }
-    // Chiusa l'ultima volta con "Esci": la mod nei Notepad aperti si riaccende (vede sparire il file).
-    const bool modsBackOn = DeleteFileW(npx::TrayExitedPath().c_str()) != FALSE;
-
     g_taskbarCreatedMsg = RegisterWindowMessageW(L"TaskbarCreated");
 
     WNDCLASSEXW windowClass{ sizeof(windowClass) };
@@ -601,14 +747,32 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
         return 1;
     }
     LauncherLog(L"VTabsNotepad avviato (%s).", ExeDirectory().c_str());
-    if (modsBackOn)
-    {
-        LauncherLog(L"Avvio dopo \"Esci\": la mod si riaccende nelle finestre del Blocco note aperte.");
-    }
     if (IsDevModeActive())
     {
         LauncherLog(L"Attenzione: modalità sviluppo attiva (%s): la mod agisce solo sulle finestre elencate.",
                     npx::DevWindowsPath().c_str());
+    }
+
+    const bool checkUpdates = npx::Settings::Load().checkUpdates;
+    vtupdate::App app;
+    app.name = npx::kAppName;
+    app.title = L"Vertical Tabs for Notepad";
+    app.repository = L"LucaSorvillo/vertical-tabs-notepad";
+    app.dataFolder = npx::DataDirectory();
+    app.italian = npx::UiItalian();
+    app.log = [](std::wstring const& text) { LauncherLog(L"%s", text.c_str()); };
+    g_updater.Start(std::move(app), checkUpdates, updateFailed);
+    if (updateFailed)
+    {
+        // (con il controllo spento nel menu la voce non c'è)
+        ShowNotice(hwnd,
+                   npx::Tr(L"The update didn't work: you still have version ", L"Aggiornamento non riuscito: resta la versione ") + vtupdate::OwnVersion() +
+                       (checkUpdates ? npx::Tr(L". You can try again from this icon's menu.", L". Puoi riprovare dal menu di questa icona.") : L"."),
+                   NIIF_WARNING);
+    }
+    else if (updated)
+    {
+        ShowNotice(hwnd, npx::Tr(L"Updated to version ", L"Aggiornato alla versione ") + vtupdate::OwnVersion() + L".", NIIF_INFO);
     }
 
     MSG message;
@@ -618,9 +782,17 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
         DispatchMessageW(&message);
     }
 
+    g_updater.Stop();
     if (g_modsOffOnExit)
     {
-        SignalModsOff();
+        if (SignalModsOff())
+        {
+            LauncherLog(L"Esci: la mod si spegne nelle finestre del Blocco note aperte.");
+        }
+        else
+        {
+            LauncherLog(L"Esci: segnale per la mod non scritto (%lu): la mod resta accesa fino alla chiusura del Blocco note.", GetLastError());
+        }
     }
     LauncherLog(L"VTabsNotepad chiuso.");
     if (g_icon)

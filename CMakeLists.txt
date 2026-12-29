@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(VTabsNotepad VERSION 1.3.1 LANGUAGES CXX RC)
+project(VTabsNotepad VERSION 1.4.0 LANGUAGES CXX RC)
 
 if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "VTabsNotepad va compilato a 64 bit (x64): il Blocco note è un processo x64.")
@@ -66,9 +66,15 @@ add_executable(VTabsNotepad WIN32
     src/launcher/main.cpp
     src/launcher/Injector.cpp
     src/launcher/TrayIcon.cpp
+    src/launcher/UpdateDialog.cpp
+    src/launcher/Updater.cpp
     src/launcher/VTabsNotepad.rc
     src/launcher/VTabsNotepad.manifest)
-target_link_libraries(VTabsNotepad PRIVATE npx_common user32 shell32 gdi32 gdiplus advapi32 ole32)
+target_link_libraries(VTabsNotepad PRIVATE npx_common user32 shell32 gdi32 gdiplus advapi32 ole32 crypt32 comctl32 uxtheme dwmapi winhttp bcrypt version)
+# Legge dati dalla rete (update.txt, installer): con Control Flow Guard e lo shadow stack del processore. La mod no: gira nel
+# processo del Blocco note, con le sue regole.
+target_compile_options(VTabsNotepad PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/guard:cf>)
+target_link_options(VTabsNotepad PRIVATE /GUARD:CF /CETCOMPAT)
 add_dependencies(VTabsNotepad VTabsNotepadMod)
 
 # Strumento dei test (tools\test): menu contestuale di un elemento via UI Automation.

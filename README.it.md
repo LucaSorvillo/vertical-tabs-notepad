@@ -78,7 +78,7 @@ programmi (il browser, per esempio).
 
 - Windows 11 a 64 bit (x64).
 - Il Blocco note con le schede, dal Microsoft Store (`Microsoft.WindowsNotepad`).
-- Sviluppato e provato su Windows 11 26H2 (build 26300) con il Blocco note 11.2607. L'app si appoggia
+- Sviluppato e provato su Windows 11 26H2 (build 26300) con il Blocco note 11.2609. L'app si appoggia
   all'interfaccia interna del Blocco note: un suo aggiornamento potrebbe rompere qualche funzione. Vedi
   [Limiti](#limiti).
 
@@ -95,6 +95,27 @@ programmi (il browser, per esempio).
 > Fai clic su **Ulteriori informazioni** › **Esegui comunque**. L'app carica un modulo dentro il Blocco note:
 > qualche antivirus potrebbe segnalarlo. Il codice sorgente è tutto qui, e puoi compilarlo da te.
 
+## Aggiornamenti
+
+![La finestra che propone una versione nuova](docs/assets/notepad-update.png)
+
+Quando parte, l'app controlla se c'è una versione nuova. Se c'è, una finestra dice le novità e chiede:
+
+- **Aggiorna ora** scarica la versione nuova (circa 2,5 MB) e la installa. L'app riparte da sola, e una notifica
+  conferma la versione. Le finestre del Blocco note restano aperte: le schede verticali spariscono
+  per qualche secondo, poi tornano.
+- **Più tardi** (o la X) chiude la finestra. L'app lo richiede al prossimo avvio. Fino ad allora la prima voce del menu
+  della tray è **Aggiorna alla versione …**.
+
+La finestra non toglie la tastiera a quello che stai facendo, e aspetta se c'è un programma a schermo intero. Se non
+vuoi il controllo, spegni **Controlla gli aggiornamenti all'avvio** nel menu della tray.
+
+Un aggiornamento parte solo se è quello pubblicato: ogni release ha una descrizione firmata del suo installer, e l'app
+controlla quella firma e l'impronta SHA-256 del file prima di avviarlo.
+
+Le versioni fino alla 1.3.1 non hanno il controllo. Si aggiornano a mano, un'ultima volta: basta avviare l'installer
+dell'[ultima release](https://github.com/LucaSorvillo/vertical-tabs-notepad/releases/latest).
+
 ## Uso
 
 Tutto è nel menu della tray (clic destro sull'icona):
@@ -103,11 +124,13 @@ Tutto è nel menu della tray (clic destro sull'icona):
 
 | Voce del menu | Predefinito |
 | --- | --- |
+| Aggiorna alla versione … | (quando ce n'è una nuova) |
 | Schede verticali | attiva |
 | Pulsante «Torna su» | attiva |
 | Riapri la scheda chiusa con Ctrl+Maiusc+T | attiva |
 | Disattiva lo scorrimento fluido | attiva |
 | Avvia con Windows | come scelto nell'installazione |
+| Controlla gli aggiornamenti all'avvio | attiva |
 | Apri cartella impostazioni e log | |
 | Esporta albero XAML (diagnostica) | |
 | Esci | |
@@ -122,7 +145,10 @@ quando riapri l'app, anche nelle finestre già aperte.
 
 ## Privacy
 
-- L'app funziona offline: niente rete, niente telemetria, nessun account.
+- L'app non manda niente che riguardi te, i tuoi documenti o le tue schede: niente telemetria, nessun account. Usa la rete solo
+  per gli aggiornamenti: quando parte chiede a GitHub qual è l'ultima versione, dicendogli solo il nome e la versione
+  dell'app, e scarica l'installer se scegli **Aggiorna ora**. GitHub vede l'indirizzo IP, come per ogni download. Il
+  controllo si spegne dal menu della tray, e allora l'app non fa nessun collegamento.
 - Non legge e non salva mai il contenuto dei documenti.
 - Tutto resta in `%LOCALAPPDATA%\VTabsNotepad`:
   - `settings.ini`: le opzioni del menu della tray e la larghezza della colonna.
@@ -132,6 +158,7 @@ quando riapri l'app, anche nelle finestre già aperte.
     segnalazione.
   - `runtime\`: una copia del modulo caricato nel Blocco note, così l'app si può aggiornare anche con il
     Blocco note aperto.
+  - `update\`: l'installer di una versione nuova, solo mentre si scarica e si installa.
   - `tray-exited.txt`: c'è solo mentre l'app è chiusa con **Esci**, perché il modulo sappia di uscire dalle
     finestre del Blocco note aperte.
 
@@ -173,6 +200,8 @@ Servono:
 
 La prima compilazione scarica i metadati del pacchetto NuGet `Microsoft.Web.WebView2` (solo il suo `.winmd`),
 a cui fa riferimento `Microsoft.UI.Xaml.winmd`.
+
+Una copia compilata da te non controlla gli aggiornamenti, e nel suo menu l'opzione non c'è: lo fa solo quella installata.
 
 `tools\test\Run-Tests.ps1` esegue i test automatici. Usano finestre vere del Blocco note con UI Automation:
 avviali su un PC dove si possono aprire e chiudere finestre del Blocco note.

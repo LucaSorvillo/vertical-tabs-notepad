@@ -442,7 +442,12 @@ namespace npx
             {
                 NPX_LOG(L"Ricerca delle finestre: agganci non installati dopo 5 tentativi, si riprova ogni minuto.");
             }
-            Sleep(!tried ? (GetTickCount64() - started < 60'000 ? 250 : 1000) : (failures < 5 ? 5'000 : 60'000));
+            // (un secondo alla volta: con "Esci", o quando arriva un'altra versione, si esce subito)
+            const DWORD pause = !tried ? (GetTickCount64() - started < 60'000 ? 250 : 1000) : (failures < 5 ? 5'000 : 60'000);
+            for (DWORD waited = 0; waited < pause && !lifetime::Unloading() && !TrayExitedNow(); waited += 1000)
+            {
+                Sleep(std::min<DWORD>(pause - waited, 1000));
+            }
         }
         NPX_LOG(L"Ricerca delle finestre pronta in %llu ms.", GetTickCount64() - started);
         // Le finestre già aperte non applicheranno più i loro modelli: le si cerca subito.
@@ -678,6 +683,10 @@ namespace npx
                 managed.push_back(entry->main);
             }
         }
+        // (Per le prove: con dev-nouia.txt nella cartella dei dati è come se UI Automation non rispondesse.)
+        const auto probe = [](HWND island) {
+            return GetFileAttributesW((DataDirectory() + L"\\dev-nouia.txt").c_str()) == INVALID_FILE_ATTRIBUTES && discovery::Probe(island);
+        };
         const ULONGLONG tick = GetTickCount64();
         const std::vector<HWND> windows = NotepadWindows(/*visibleOnly*/ true);
         std::erase_if(m_probes, [&windows](auto const& known) { return std::find(windows.begin(), windows.end(), known.first) == windows.end(); });
@@ -699,20 +708,26 @@ namespace npx
                     const auto [it, inserted] = m_islands.try_emplace(island, false);
                     if (visible && !it->second)
                     {
-                        discovery::Probe(island);
+                        probe(island);
                     }
                     it->second = visible;
                 }
                 continue;
             }
             // Una finestra appena comparsa la presentano da sé gli agganci ai modelli: la ricerca serve a quelle già aperte
-            // quando è arrivata la mod (e come rete di sicurezza), al più ogni 2 s e 10 volte per finestra.
+            // quando è arrivata la mod (e come rete di sicurezza), al più ogni 2 s e 10 volte per finestra. Se la prima ricerca non
+            // è servita (l'accessibilità di Windows può non rispondere), dalla seconda si passa anche dal layout; per quello una
+            // finestra ridotta a icona deve prima tornare aperta.
             ProbeState& state = m_probes[window];
             if (!state.first)
             {
                 state.first = tick;
             }
             if ((!now && tick - state.first < 1500) || (state.last && tick - state.last < 2000) || state.attempts >= 10)
+            {
+                continue;
+            }
+            if (state.attempts > 0 && IsIconic(window))
             {
                 continue;
             }
@@ -723,13 +738,17 @@ namespace npx
             {
                 const bool visible = IsWindowVisible(island) != FALSE;
                 m_islands[island] = visible;
-                if (visible && discovery::Probe(island))
+                if (visible && probe(island))
                 {
                     ++probed;
                 }
             }
-            NPX_LOG(L"Ricerca delle parti della finestra %llx (tentativo %d): %d isole su %zu.", reinterpret_cast<uintptr_t>(window), state.attempts, probed,
-                    islands.size());
+            // (dalla seconda ricerca UI Automation ha già avuto 2 s: se funzionasse la finestra sarebbe gestita)
+            const bool byLayout = state.attempts > 1 && std::any_of(islands.begin(), islands.end(), [](HWND island) {
+                                      return IsWindowVisible(island) && discovery::ProbeLayout(island);
+                                  });
+            NPX_LOG(L"Ricerca delle parti della finestra %llx (tentativo %d): %d isole su %zu%s.", reinterpret_cast<uintptr_t>(window), state.attempts, probed,
+                    islands.size(), byLayout ? L", barra delle schede trovata con il layout (UI Automation non risponde)" : L"");
         }
     }
 

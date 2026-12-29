@@ -32,6 +32,8 @@ namespace npx
         s.reopenTab = ReadBool(file, L"ReopenTab", L"Enabled", s.reopenTab);
         s.noSmoothScroll = ReadBool(file, L"SmoothScroll", L"Disabled", s.noSmoothScroll);
 
+        s.checkUpdates = ReadBool(file, L"Update", L"CheckAtStartup", s.checkUpdates);
+
         s.dumpTreeOnAttach = ReadBool(file, L"Debug", L"DumpTreeOnAttach", s.dumpTreeOnAttach);
         s.verboseLog = ReadBool(file, L"Debug", L"VerboseLog", s.verboseLog);
         return s;
@@ -52,6 +54,7 @@ namespace npx
         ok &= Write(file, L"SmoothScroll", L"Disabled", noSmoothScroll ? L"1" : L"0");
         // Sezione della versione con l'opzione "Barre di scorrimento subito larghe" (tolta: ora sempre attiva).
         WritePrivateProfileStringW(L"ScrollBars", nullptr, nullptr, file.c_str());
+        ok &= Write(file, L"Update", L"CheckAtStartup", checkUpdates ? L"1" : L"0");
         ok &= Write(file, L"Debug", L"DumpTreeOnAttach", dumpTreeOnAttach ? L"1" : L"0");
         ok &= Write(file, L"Debug", L"VerboseLog", verboseLog ? L"1" : L"0");
         return ok;

@@ -356,6 +356,9 @@ più stretta 286-853 (266-881), zoom su e giù; lo stesso margine destro di 28 p
 In `Run-Tests.ps1` "Tabella Markdown (Formatted) dentro l'editor" (espansa, compressa, di nuovo espansa; se la vista è
 Syntax la si mette Formatted per la prova e poi la si rimette). Suite 137/137, scaricamento 23/23.
 
+Con il Blocco note 11.2609.11.0 il calcolo c'è ancora, e l'aggancio lo riconosce in un solo punto (cercato nel file
+`Notepad.exe` con le stesse regole di `IsTextWidthSite`).
+
 ### Clic che riattiva la finestra (il testo saltava; corretto nella 1.2.1)
 
 Tornando al Blocco note da un'altra app con un clic su una riga, il testo saltava e il clic finiva su un'altra riga,
@@ -488,6 +491,10 @@ client ridotto a icona) i controlli sui pixel si saltano con un avviso.
 .\tools\test\Run-Tests.ps1                       # solo UI Automation, senza input reale
 ```
 
+`tools\test\Test-Discovery.ps1` prova l'uscita e il ritorno: "Esci" (la finestra deve tornare quella del Blocco note, la DLL fuori
+dal processo) e nuovo avvio (ogni isola, l'editor e la barra di scorrimento esattamente dov'erano), con la finestra aperta e
+ridotta a icona. Con `-NoUia` come se UI Automation non rispondesse (`dev-nouia.txt` nella cartella dei dati).
+
 `-Restart` fa un backup della sessione in `%LOCALAPPDATA%\VTabsNotepad\backups`, chiude normalmente il
 Blocco note (che ripristina da solo le schede) e lo riapre. Funziona solo con **una** finestra del
 Blocco note aperta: chiudendo una finestra che non è l'ultima, il Blocco note ne scarta le schede,
@@ -514,6 +521,19 @@ con la 1.2.3 e con la 1.3.0, e nessuno per colpa della mod:
   testo sotto di lei e ne tiene i 75 px come corsa verticale, così fallivano anche "Torna su" su una scheda in cima
   e la corsa fasulla ("V max 1388 pagina 1313", rotella "0 -> 75"). Quei 75 px con la barra di ricerca aperta li ha
   anche il Blocco note senza mod (provato con la finestra esclusa: 1375/1300): non sono un difetto da correggere.
+
+**Prove che dipendevano dalle impostazioni e dallo schermo dell'utente (2026-12-28).** Di nuovo nessun difetto della mod:
+- con la **barra di stato spenta** la sua isola resta in fondo all'editor, visibile ma alta zero, e il kit la scambiava per la
+  barra di scorrimento orizzontale: ora ne chiede l'altezza;
+- con la **formattazione spenta** (Settings > Formatting) la vista Formatted non esiste. Il menu View aperto con UI Automation
+  mostra lo stesso la voce Markdown, con un clic vero no. La suite legge l'interruttore nella pagina delle impostazioni della
+  finestra di prova (`Test-MarkdownFormatting`), senza cambiarlo, e se è spenta salta i controlli sulle tabelle con un avviso;
+- la corsa fasulla si provava con un documento che in uno schermo alto 1080 px al 125% non può starci. Ora sono 40 righe, e se ci
+  stanno già la finestra prima si accorcia. Controprova con la finestra esclusa dalla mod: il difetto compare (V max = O max);
+- con `-RealInput` le 20 schede vuote dello scorrimento automatico si richiudono subito dopo: con l'elenco che scorre, righe e
+  schede fuori vista non esistono per UI Automation, e le prove seguenti non le trovavano. `Find-PanelRow` scorre l'elenco;
+- da **Desktop remoto** il client rimanda indietro ogni posizione del puntatore: la guardia del mouse ora ricorda quelle mandate
+  negli ultimi 2 s (`Test-OwnCursor`).
 
 ## Stato
 
@@ -935,7 +955,9 @@ teneva l'oggetto per sempre. Al suo posto `Discovery.cpp`, come in VTabsExplorer
   113 classi di `NotepadXamlUI` sono attivabili, nel manifest del pacchetto). `ScrollViewer` e `ScrollBar` di
   sistema non si possono agganciare così: sono classi native di DXaml, che chiamano i propri metodi senza vtable;
 - per le finestre già aperte una ricerca UI Automation (`FindAll` su ogni isola visibile della finestra); un'isola
-  che compare o torna visibile (la barra verticale quando il testo non ci sta più) si guarda una volta;
+  che compare o torna visibile (la barra verticale quando il testo non ci sta più) si guarda una volta. Se dopo 2 s la
+  finestra non è ancora gestita, dalla 1.4.0 si passa dal layout (vedi "L'accessibilità di Windows che smette di
+  rispondere");
 - le `ScrollBar` per `ScrollBarHover` non arrivano più dalla diagnostica: si cercano negli alberi delle isole note
   (barra delle schede, barra dei menu, barre dell'editor, il nostro pannello) e nei loro popup aperti
   (`GetOpenPopupsForXamlRoot`): popup e barre dell'editor a ogni controllo, il resto ogni 2 s. Le isole che la mod
@@ -974,6 +996,88 @@ stessi 12 fallimenti della 1.2.3 pubblicata, provata con la stessa suite; erano 
 Per rimuovere tutto: chiudere la
 tray, togliere "Avvia con Windows" se attivato, cancellare `%LOCALAPPDATA%\VTabsNotepad` e la cartella
 del progetto. Il Blocco note non viene mai modificato su disco.
+
+## Aggiornamenti (dalla 1.4.0)
+
+Richiesta dell'utente: "il meccanismo di controllo aggiornamenti all avvio con eventuale finestra di prompt se aggiornare
+ora o in seguito", per tutte e due le app. `Updater.*` e `UpdateDialog.*` sono gli stessi file nei due repository (qui in
+`src/launcher`): cambiandoli, vanno copiati nell'altro. Come funziona è in
+[ARCHITECTURE.md](ARCHITECTURE.md#updates-updatercpp-updatedialogcpp). Qui i perché.
+
+- **La firma.** Un'app che scarica ed esegue file deve sapere chi li ha fatti, e "sta sul nostro GitHub" non basta: chi
+  entrasse nell'account pubblicherebbe un installer qualunque, e le app lo proporrebbero a tutti. Perciò `update.txt` è
+  firmato con una chiave ("VTabs update signing") che sta solo nell'archivio chiavi di Windows del PC che pubblica. Persa la
+  chiave, le app installate non accettano più niente, e serve una versione scaricata a mano con una chiave nuova: conviene
+  tenerne una copia cifrata.
+- **Niente dopo la firma.** `CryptStringToBinaryA` ignora quello che segue il Base64: con una riga aggiunta in fondo il file
+  passava ancora. Trovato dal test; ora la firma deve essere lunga esattamente 88 caratteri.
+- **WinHTTP asincrono.** Con una richiesta sincrona, per annullare bisognerebbe chiuderla da un altro thread, cosa che la
+  documentazione vieta. Così "Esci" e "Annulla" non aspettano mai la rete (nel test 0,1-0,3 s con un server che non risponde).
+- **La finestra sta davanti senza prendere la tastiera** (`HWND_TOPMOST` e subito `HWND_NOTOPMOST`, con `SWP_NOACTIVATE`): un
+  Invio dato mentre si scrive altrove non deve avviare un aggiornamento. Durante lo scaricamento Invio non annulla. Vive su un
+  thread suo, così quello dell'aggiornamento non resta con finestre nascoste senza leggere messaggi.
+- **L'installer con `/UPDATE=1` non riscrive le opzioni.** Una reinstallazione silenziosa riaccenderebbe "Avvia
+  con Windows" anche a chi l'ha spento.
+- **O tutto o niente.** Con l'eseguibile occupato (un antivirus che lo legge) l'installer copiava la mod nuova, poi falliva
+  sull'eseguibile e si fermava: exe vecchio e mod nuova. Ora prima di copiare aspetta che la tray sia uscita e che tutti e due
+  si possano sostituire; se in 2 minuti non succede non tocca niente, e riparte la versione di prima (`DeinitializeSetup`,
+  `--update-failed`).
+- **La tray che ci mette tanto a uscire.** Quella nuova partiva, trovava il mutex ancora occupato e si chiudeva: alla fine
+  non ne restava nessuna. Avviata dall'installer (`--updated`, `--update-failed`) ora aspetta che l'altra finisca.
+- **La mod vecchia che restava.** L'aggiornamento dura circa un secondo, meno di quanto può metterci la mod a uscire. La tray
+  nuova cancellava `tray-exited.txt`, la mod vecchia si riaccendeva, e contava come "già presente" perché si guardava solo il
+  nome della DLL. Il primo test non se n'era accorto: le due versioni avevano la stessa DLL. Ora la tray confronta il percorso
+  (la cartella in `runtime\` dipende da data e dimensione del file), aspetta che l'altra esca e mette la sua. Il test dà alla
+  versione vecchia una DLL con un'altra data. Vale anche passando dalla copia installata alla build, e viceversa. Se dopo 75 s
+  la mod vecchia è ancora lì torna al lavoro lei, e un avviso chiede di chiudere il Blocco note e riaprirlo.
+- **"Annulla" un attimo prima dell'installer.** Fra il controllo del file e l'avvio dell'installer un clic su "Annulla" non
+  contava più, e l'aggiornamento partiva lo stesso. Ora decide chi arriva prima (`m_turn`): o si annulla, o la finestra dice
+  che sta installando e il pulsante non c'è più.
+- **Testo di Windows ingrandito** (Impostazioni > Accessibilità): la finestra usa quella dimensione, e i pulsanti crescono con
+  il testo. Provata fino al 225%.
+- **L'intestazione delle notifiche** è la `FileDescription` dell'eseguibile: era una frase in italiano, e la vedevano tutti.
+  Ora è il nome dell'app.
+- **Microsoft Defender.** Una build della 1.4.0, pulita alla scansione a mano, girava da un'ora e mezza. Appena un installer
+  l'ha scritta in una cartella nuova, il servizio online di Defender l'ha segnalata (`Trojan:Win32/Bearfoos.A!ml`): tray
+  chiusa, eseguibile in quarantena, anche quello in `build\bin`, e "Avvia con Windows" tolto. È un falso positivo, ma chi
+  avesse aggiornato sarebbe rimasto senza app. Il profilo insospettisce: un programma non firmato che entra in un altro
+  processo, parte con Windows, scarica un file e lo esegue.
+  Da allora l'eseguibile dice chi l'ha fatto e dove sta il codice (`CompanyName` e `Comments` nel `.rc`), ed è compilato
+  con Control Flow Guard e CET, che a un programma che legge dalla rete servono comunque. Ricompilato così, installato e in
+  uso, non è più stato segnalato. Non è una garanzia: il giudizio è di un modello automatico, e vale per quel file. Il
+  rimedio vero è la firma digitale; se succede ancora, si segnala il file a Microsoft come falso positivo. Mai invece
+  mettere esclusioni in Defender, nascondere quello che l'app fa o ricompilare finché passa.
+
+Trappole trovate scrivendo le prove: UI Automation da PowerShell vede i controlli Win32 della finestra come riquadri senza
+tipo (quella nativa li vede giusti); `EnumWindows` non elenca le finestre delle notifiche (`Windows.UI.Core.CoreWindow` di
+ShellExperienceHost), `FindWindowEx` sì; `BM_CLICK` a una finestra non attiva può andare perso.
+
+**Pubblicare una versione**: numero in `CMakeLists.txt`, `.rc` e `.iss`; `build.ps1`; installer con ISCC; `Test-Update.ps1`;
+`tools\New-UpdateFile.ps1 -NotesEn … -NotesIt …`; quell'installer installato e in uso, e intanto `tools\Watch-Defender.ps1`
+(40 minuti senza segnalazioni: la scansione a mano non basta); release in bozza con l'installer e `update.txt`, poi
+pubblicata come ultima. Senza `update.txt` le app installate non vedono la versione.
+
+## L'accessibilità di Windows che smette di rispondere (dalla 1.4.0)
+
+Trovata in Esplora file provando gli aggiornamenti: a volte una finestra smette di rispondere a UI Automation, per sempre. È
+un difetto di `UIAutomationCore.dll`: ogni thread che risponde tiene un contatore e un cookie nella Global Interface Table, e se
+la prima registrazione non riesce il contatore resta a 1 con un cookie che non vale niente (l'analisi intera è nelle note di
+VTabsExplorer). La mod trova le finestre già aperte proprio con UI Automation: in una finestra così la colonna non sarebbe tornata
+dopo un aggiornamento, né dopo "Esci" e un nuovo avvio. Nel Blocco note non si è mai visto, ma il codice di Windows è lo stesso. Il
+rischio è minore: qui la tray non fa domande, e la mod ne fa una per isola quando entra.
+
+Il rimedio è lo stesso (`ProbeLayout`): dal secondo tentativo la mod aggancia `MeasureOverride` di `TabView` e toglie per un
+istante 2 DIP alla larghezza delle isole, una alla volta, finché XAML rimisura la barra delle schede e questa si presenta. Tre cose
+imparate:
+- la barra si consegna alla mod solo quando l'isola è tornata della sua larghezza. Prima la mod partiva dalla misura
+  provvisoria, la prendeva per una scelta del Blocco note e a volte la barra dei menu restava al suo posto;
+- le barre di scorrimento si presentano da sé appena la mod le sposta (il loro `MeasureOverride` è già agganciato);
+- la barra dei menu no: `MenuBar` ha un `MeasureOverride` suo, ma XAML non lo chiama attraverso la vtable. Sale lo stesso nella
+  riga del titolo, che si trova dalla geometria. Le mancano il colore della barra del titolo e gli spazi vuoti da cui
+  trascinare la finestra.
+
+Prove: `tools\test\Test-Discovery.ps1`, anche con `-NoUia`; e, con uno strumento a parte, una finestra di prova con il contatore
+rotto davvero.
 
 ## Lingua dei testi (dalla 1.1.0)
 

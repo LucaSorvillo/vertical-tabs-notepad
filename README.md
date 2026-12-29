@@ -78,7 +78,7 @@ it.
 
 - Windows 11, 64-bit (x64).
 - The Notepad with tabs, from the Microsoft Store (`Microsoft.WindowsNotepad`).
-- Developed and tested on Windows 11 26H2 (build 26300) with Notepad 11.2607. The app relies on Notepad's
+- Developed and tested on Windows 11 26H2 (build 26300) with Notepad 11.2609. The app relies on Notepad's
   internal user interface, so a future Notepad update may break some features. See [Limitations](#limitations).
 
 ## Installation
@@ -95,6 +95,27 @@ it.
 > **More info** › **Run anyway**. The app loads a module into Notepad: some security software may flag that
 > behavior. The source code is all here, and you can build it yourself.
 
+## Updates
+
+![The window that offers a new version](docs/assets/notepad-update.png)
+
+When the app starts, it checks whether there is a new version. If there is one, a window says what's new and asks:
+
+- **Update now** downloads the new version (about 2.5 MB) and installs it. The app restarts by itself, and a
+  notification confirms the version. Your Notepad windows stay open: the vertical tabs go away for a few
+  seconds, then come back.
+- **Later** (or the X) closes the window. The app asks again the next time it starts. Until then, the first item of
+  the tray menu is **Update to version …**.
+
+The window doesn't take the keyboard away from what you are doing, and it waits while a program is full screen. If you
+don't want the check, turn off **Check for updates at startup** in the tray menu.
+
+An update runs only if it is the published one: every release comes with a signed description of its setup, and the app
+checks that signature and the SHA-256 hash of the file before starting it.
+
+Versions up to 1.3.1 don't have the check. Update them by hand, one last time: run the setup of the
+[latest release](https://github.com/LucaSorvillo/vertical-tabs-notepad/releases/latest) over them.
+
 ## Usage
 
 Everything is in the tray menu (right-click the icon):
@@ -103,11 +124,13 @@ Everything is in the tray menu (right-click the icon):
 
 | Menu item | Default |
 | --- | --- |
+| Update to version … | (when there is a new one) |
 | Vertical tabs | on |
 | Back-to-top button | on |
 | Reopen closed tabs with Ctrl+Shift+T | on |
 | Turn off smooth scrolling | on |
 | Start with Windows | as chosen in the setup |
+| Check for updates at startup | on |
 | Open settings and log folder | |
 | Export XAML tree (diagnostics) | |
 | Exit | |
@@ -121,7 +144,10 @@ start the app again, also in the windows already open.
 
 ## Privacy
 
-- The app works offline: no network access, no telemetry, no accounts.
+- The app sends nothing about you, your documents or your tabs: no telemetry, no accounts. It uses the network only for
+  updates: when it starts, it asks GitHub for the latest version, telling it just the app's name and version, and it
+  downloads the setup if you choose **Update now**. As with any download, GitHub sees your IP address. You can turn
+  the check off in the tray menu; then the app makes no connection at all.
 - It never reads or stores the content of your documents.
 - Everything stays in `%LOCALAPPDATA%\VTabsNotepad`:
   - `settings.ini`: the tray menu options and the column width.
@@ -129,6 +155,7 @@ start the app again, also in the windows already open.
   - `closed-tabs.txt`: path, position and color of the last 25 closed tabs (saved files only).
   - `logs\`: a diagnostic log, which can contain file names. Have a look before sharing it in an issue.
   - `runtime\`: a copy of the module loaded into Notepad, so the app can be updated while Notepad is open.
+  - `update\`: the setup of a new version, only while it is being downloaded and installed.
   - `tray-exited.txt`: there only while the app is closed with **Exit**, so the module knows to leave the open
     Notepad windows.
 
@@ -168,6 +195,8 @@ You need:
 
 The first build downloads the metadata of the `Microsoft.Web.WebView2` NuGet package (only its `.winmd`),
 which `Microsoft.UI.Xaml.winmd` refers to.
+
+A copy you build yourself doesn't check for updates and has no such option in its menu: only an installed one does.
 
 `tools\test\Run-Tests.ps1` runs the automated tests. They drive real Notepad windows with UI Automation, so
 run them on a PC where Notepad windows can be opened and closed.
