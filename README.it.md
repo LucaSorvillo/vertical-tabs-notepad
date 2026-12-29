@@ -91,9 +91,10 @@ programmi (il browser, per esempio).
    già aperte.
 
 > [!IMPORTANT]
-> L'installer non ha una firma digitale, quindi Windows SmartScreen può mostrare "PC protetto da Windows".
-> Fai clic su **Ulteriori informazioni** › **Esegui comunque**. L'app carica un modulo dentro il Blocco note:
-> qualche antivirus potrebbe segnalarlo. Il codice sorgente è tutto qui, e puoi compilarlo da te.
+> L'installer non ha ancora una [firma digitale](#firma-digitale-code-signing-policy), quindi Windows SmartScreen può
+> mostrare "PC protetto da Windows". Fai clic su **Ulteriori informazioni** › **Esegui comunque**. L'app carica un modulo
+> dentro il Blocco note: qualche antivirus potrebbe segnalarlo. Il codice sorgente è tutto qui: GitHub ne ricava i file di
+> ogni release, e puoi compilarlo anche da te.
 
 ## Aggiornamenti
 
@@ -162,6 +163,20 @@ quando riapri l'app, anche nelle finestre già aperte.
   - `tray-exited.txt`: c'è solo mentre l'app è chiusa con **Esci**, perché il modulo sappia di uscire dalle
     finestre del Blocco note aperte.
 
+## Firma digitale (code signing policy)
+
+Le release non hanno ancora una firma digitale. L'idea è farle firmare dalla SignPath Foundation, che lo fa gratis per i
+progetti open source. Se il progetto viene accettato: firma digitale gratuita fornita da [SignPath.io](https://signpath.io/),
+certificato della [SignPath Foundation](https://signpath.org/).
+
+- **Che cosa si firma**: l'app, il suo modulo e l'installer, e solo quelli che
+  [GitHub Actions](https://github.com/LucaSorvillo/vertical-tabs-notepad/actions/workflows/build.yml)
+  compila dal codice sorgente di questo repository. I file di ogni release dalla 1.4.1 sono fatti così.
+- **Chi scrive, controlla e approva**: [LucaSorvillo](https://github.com/LucaSorvillo). Le modifiche proposte da altri si
+  controllano prima di farle entrare, e ogni release si approva a mano prima della firma.
+- **Privacy**: vedi [Privacy](#privacy). L'unico collegamento che fa l'app è il controllo degli aggiornamenti descritto lì,
+  e si può spegnere.
+
 ## Come funziona
 
 `VTabsNotepad.exe` resta nella tray, tiene d'occhio i processi del Blocco note e ci carica
@@ -184,9 +199,7 @@ sono in [DESIGN-NOTES.it.md](DESIGN-NOTES.it.md).
 
 Servono:
 
-- Windows 11 x64 con il Blocco note del Microsoft Store installato. Il suo `NotepadXamlUI.winmd` e il runtime
-  Windows App SDK che usa vengono letti per generare le proiezioni C++/WinRT; nessun file Microsoft viene
-  copiato nel repository.
+- Windows 11 x64.
 - Visual Studio 2022 o successivo con **Sviluppo di applicazioni desktop con C++**: MSVC x64, Windows SDK
   con C++/WinRT, CMake e Ninja (tutti compresi nel carico di lavoro).
 - [Inno Setup 6](https://jrsoftware.org/isinfo.php), solo per l'installer.
@@ -195,11 +208,14 @@ Servono:
 .\build.ps1                     # Release in build\bin
 .\build.ps1 -Config Debug       # versione di debug
 .\build.ps1 -Clean              # ricompila tutto, proiezioni comprese
-& "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" installer\VTabsNotepad.iss   # installer in dist\
+.\build.ps1 -Installer          # Release, più l'installer in dist\
 ```
 
-La prima compilazione scarica i metadati del pacchetto NuGet `Microsoft.Web.WebView2` (solo il suo `.winmd`),
-a cui fa riferimento `Microsoft.UI.Xaml.winmd`.
+La prima compilazione scarica da nuget.org i pacchetti ufficiali del Windows App SDK e di WebView2 (circa 100 MB), ne
+controlla l'impronta SHA-256 e tiene solo i metadati (`.winmd`), da cui genera le proiezioni C++/WinRT. Le poche
+interfacce del Blocco note che il modulo usa sono descritte in [`NotepadXamlUI.idl`](src/mod/NotepadXamlUI.idl). Nessun
+file di Microsoft viene copiato nel repository. [GitHub Actions](.github/workflows/build.yml) compila ogni modifica nello
+stesso modo.
 
 Una copia compilata da te non controlla gli aggiornamenti, e nel suo menu l'opzione non c'è: lo fa solo quella installata.
 

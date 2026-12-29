@@ -1,0 +1,34 @@
+#pragma code_page(65001)
+#include <winres.h>
+#include "Version.h"
+
+// Nome, editore e versione sono gli stessi in tutti i file dell'app (tools\Test-Package.ps1 lo controlla).
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION NPX_VERSION_NUMBERS
+ PRODUCTVERSION NPX_VERSION_NUMBERS
+ FILEFLAGSMASK 0x3fL
+ FILEFLAGS 0x0L
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_DLL
+ FILESUBTYPE VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "041004b0"
+        BEGIN
+            VALUE "Comments", "https://github.com/LucaSorvillo/vertical-tabs-notepad"
+            VALUE "CompanyName", "LucaSorvillo"
+            VALUE "FileDescription", "Vertical Tabs for Notepad (module)"
+            VALUE "FileVersion", NPX_FILE_VERSION_TEXT
+            VALUE "InternalName", "VTabsNotepadMod"
+            VALUE "OriginalFilename", "VTabsNotepadMod.dll"
+            VALUE "ProductName", "Vertical Tabs for Notepad"
+            VALUE "ProductVersion", NPX_VERSION_TEXT
+            VALUE "LegalCopyright", "Copyright (c) 2026 LucaSorvillo - MIT License"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x410, 1200
+    END
+END

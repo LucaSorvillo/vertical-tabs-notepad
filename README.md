@@ -91,9 +91,10 @@ it.
    that are already open.
 
 > [!IMPORTANT]
-> The installer isn't code-signed, so Windows SmartScreen may show "Windows protected your PC". Click
-> **More info** › **Run anyway**. The app loads a module into Notepad: some security software may flag that
-> behavior. The source code is all here, and you can build it yourself.
+> The installer isn't code-signed yet ([code signing policy](#code-signing-policy)), so Windows SmartScreen may show
+> "Windows protected your PC". Click **More info** › **Run anyway**. The app loads a module into Notepad: some security
+> software may flag that behavior. The source code is all here: GitHub builds the files of every release from it, and you
+> can build them yourself.
 
 ## Updates
 
@@ -159,6 +160,20 @@ start the app again, also in the windows already open.
   - `tray-exited.txt`: there only while the app is closed with **Exit**, so the module knows to leave the open
     Notepad windows.
 
+## Code signing policy
+
+The releases aren't code-signed yet. The plan is to have them signed by the SignPath Foundation, which does it for free for
+open source projects. If the project is accepted: Free code signing provided by [SignPath.io](https://signpath.io/),
+certificate by [SignPath Foundation](https://signpath.org/).
+
+- **What gets signed**: the app, its module and the setup, and only the ones that
+  [GitHub Actions](https://github.com/LucaSorvillo/vertical-tabs-notepad/actions/workflows/build.yml)
+  builds from the source code in this repository. The files of every release since 1.4.1 are built that way.
+- **Committer, reviewer and approver**: [LucaSorvillo](https://github.com/LucaSorvillo). Changes proposed by others are
+  reviewed before they are merged, and every release is approved by hand before it is signed.
+- **Privacy**: see [Privacy](#privacy). The only connection the app makes is the update check described there, which you
+  can turn off.
+
 ## How it works
 
 `VTabsNotepad.exe` stays in the tray, watches for Notepad processes and loads `VTabsNotepadMod.dll` into
@@ -180,8 +195,7 @@ The details are in [ARCHITECTURE.md](ARCHITECTURE.md). The full development note
 
 You need:
 
-- Windows 11 x64 with the Store Notepad installed. Its `NotepadXamlUI.winmd` and the Windows App SDK runtime
-  it uses are read to generate the C++/WinRT projections; no Microsoft file is copied into the repository.
+- Windows 11 x64.
 - Visual Studio 2022 or later with **Desktop development with C++**: MSVC x64, Windows SDK with C++/WinRT,
   CMake and Ninja (all included in the workload).
 - [Inno Setup 6](https://jrsoftware.org/isinfo.php), only for the installer.
@@ -190,11 +204,13 @@ You need:
 .\build.ps1                     # Release build in build\bin
 .\build.ps1 -Config Debug       # debug build
 .\build.ps1 -Clean              # rebuild everything, projections included
-& "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" installer\VTabsNotepad.iss   # installer in dist\
+.\build.ps1 -Installer          # Release build, plus the installer in dist\
 ```
 
-The first build downloads the metadata of the `Microsoft.Web.WebView2` NuGet package (only its `.winmd`),
-which `Microsoft.UI.Xaml.winmd` refers to.
+The first build downloads the official Windows App SDK and WebView2 packages from nuget.org (about 100 MB), checks their
+SHA-256 and keeps only their metadata (`.winmd`), from which it generates the C++/WinRT projections. The few Notepad
+interfaces that the module uses are described in [`NotepadXamlUI.idl`](src/mod/NotepadXamlUI.idl). No Microsoft file is
+copied into the repository. [GitHub Actions](.github/workflows/build.yml) builds every change in the same way.
 
 A copy you build yourself doesn't check for updates and has no such option in its menu: only an installed one does.
 

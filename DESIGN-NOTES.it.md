@@ -400,15 +400,16 @@ Impostazioni e log: `%LOCALAPPDATA%\VTabsNotepad\` (`settings.ini`, `tab-colors.
 ## Compilazione
 
 Requisiti: Visual Studio con strumenti C++ x64, Windows SDK (con C++/WinRT), CMake + Ninja
-(inclusi in Visual Studio). Le proiezioni C++/WinRT vengono generate dai `.winmd` installati
-(Windows SDK, Windows App SDK e `NotepadXamlUI.winmd` del Blocco note); dal pacchetto NuGet
-`Microsoft.Web.WebView2` si scaricano solo i metadati richiesti da WinUI. Nessun file Microsoft
-viene copiato nel repo.
+(inclusi in Visual Studio). Le proiezioni C++/WinRT vengono generate dai metadati del Windows SDK,
+da quelli dei pacchetti NuGet ufficiali del Windows App SDK e di WebView2 (a versione fissa) e da
+`src\mod\NotepadXamlUI.idl`, che descrive le poche interfacce del Blocco note usate dalla mod. Nessun
+file Microsoft viene copiato nel repo.
 
 ```powershell
 .\build.ps1                  # Release in build\bin
 .\build.ps1 -Config Debug
 .\build.ps1 -Clean           # ricompila da zero
+.\build.ps1 -Installer       # anche l'installer in dist (serve Inno Setup 6)
 ```
 
 Output: `build\bin\VTabsNotepad.exe` e `build\bin\VTabsNotepadMod.dll` (devono stare nella stessa cartella).
@@ -1052,7 +1053,8 @@ Trappole trovate scrivendo le prove: UI Automation da PowerShell vede i controll
 tipo (quella nativa li vede giusti); `EnumWindows` non elenca le finestre delle notifiche (`Windows.UI.Core.CoreWindow` di
 ShellExperienceHost), `FindWindowEx` sì; `BM_CLICK` a una finestra non attiva può andare perso.
 
-**Pubblicare una versione**: numero in `CMakeLists.txt`, `.rc` e `.iss`; `build.ps1`; installer con ISCC; `Test-Update.ps1`;
+**Pubblicare una versione**: numero nel file `.iss` (solo lì); push su `main`; si scaricano i tre file compilati da GitHub
+Actions per quel commit, al posto di quelli in `build\bin` e `dist`; prove, `Test-Update.ps1` compresa;
 `tools\New-UpdateFile.ps1 -NotesEn … -NotesIt …`; quell'installer installato e in uso, e intanto `tools\Watch-Defender.ps1`
 (40 minuti senza segnalazioni: la scansione a mano non basta); release in bozza con l'installer e `update.txt`, poi
 pubblicata come ultima. Senza `update.txt` le app installate non vedono la versione.
@@ -1078,6 +1080,32 @@ imparate:
 
 Prove: `tools\test\Test-Discovery.ps1`, anche con `-NoUia`; e, con uno strumento a parte, una finestra di prova con il contatore
 rotto davvero.
+
+## Compilata da GitHub, e la firma digitale (dalla 1.4.1)
+
+Chi firma il lavoro di altri vuole vedere che i file nascono dal codice pubblico, non sul PC di qualcuno. Fino alla 1.4.0 la
+compilazione riusciva solo su un PC come quello che pubblica. Cosa è cambiato:
+
+- **I metadati.** Le proiezioni C++/WinRT si generavano dai `.winmd` del Blocco note installato e del suo runtime, che su un
+  Windows Server non ci sono. Quelli di WinUI ora vengono dai pacchetti NuGet ufficiali, con versione e impronta fisse. Per il
+  Blocco note c'è `src\mod\NotepadXamlUI.idl`, scritto a mano: cinque tipi, con l'identificatore di ogni interfaccia e la posizione
+  dei metodi usati. Il suo `.winmd` è di Microsoft, e nel repository non può stare.
+  La prova che non è cambiato niente: i file oggetto della mod, compilati nei due modi, hanno le stesse istruzioni, riga per riga
+  (346.000 righe di disassemblato, zero differenze).
+- **I percorsi nella DLL.** C++/WinRT scrive in ogni controllo di errore il file sorgente e la riga (`source_location`): la mod
+  pubblicata conteneva i nomi delle cartelle del PC che l'aveva compilata. `WINRT_NO_SOURCE_LOCATION` li toglie, e
+  `tools\Test-Package.ps1` controlla che non tornino.
+- **La versione** era scritta in tre file; ora solo in quello dell'installer. Anche la mod ha la sua risorsa di versione.
+- **Il compilatore di GitHub è più recente** di quello sul PC (MSVC 14.52 contro 14.51), quindi i file da provare sono quelli
+  scaricati da lì, non quelli compilati qui.
+- **La DLL ricollegata a ogni compilazione**: non esporta niente, quindi il file `.lib` che CMake aspettava non nasceva mai.
+  Per CMake una DLL così è un `MODULE`.
+
+**La firma.** La SignPath Foundation firma gratis i progetti open source, con un certificato a nome suo. Chiede: licenza libera,
+file compilati da GitHub, una "code signing policy" nella pagina del progetto (nel README e nel sito), nome e versione uguali in tutti i
+file, l'approvazione a mano di ogni versione, e che il progetto sia già conosciuto. Se accetta, l'ordine diventa: GitHub
+compila app e mod, SignPath le firma, GitHub ne fa l'installer, SignPath firma anche quello. `update.txt` si fa per ultimo, perché
+descrive l'installer già firmato, e sempre sul PC che ha la chiave.
 
 ## Lingua dei testi (dalla 1.1.0)
 

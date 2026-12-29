@@ -1,5 +1,10 @@
 cmake_minimum_required(VERSION 3.25)
-project(VTabsNotepad VERSION 1.4.0 LANGUAGES CXX RC)
+
+# Il numero di versione si scrive solo nel file dell'installer: da lì arriva all'app e alla mod (Version.h).
+file(STRINGS installer/VTabsNotepad.iss npx_version_line REGEX "^#define AppVersion ")
+string(REGEX MATCH "[0-9]+\\.[0-9]+\\.[0-9]+" npx_version "${npx_version_line}")
+project(VTabsNotepad VERSION ${npx_version} LANGUAGES CXX RC)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS installer/VTabsNotepad.iss)
 
 if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "VTabsNotepad va compilato a 64 bit (x64): il Blocco note è un processo x64.")
@@ -14,18 +19,9 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 
-# Proiezioni C++/WinRT generate dai .winmd installati (Windows SDK, Windows App SDK, NotepadXamlUI).
+# Proiezioni C++/WinRT per la mod (tools\Generate-Projections.ps1, chiamato da build.ps1).
 set(NPX_CPPWINRT_DIR "${CMAKE_BINARY_DIR}/generated/cppwinrt")
-if(NOT EXISTS "${NPX_CPPWINRT_DIR}/winrt/NotepadXamlUI.h")
-    message(STATUS "Generazione delle proiezioni C++/WinRT...")
-    execute_process(
-        COMMAND powershell.exe -NoProfile -ExecutionPolicy Bypass
-                -File "${CMAKE_SOURCE_DIR}/tools/Generate-Projections.ps1" -OutDir "${NPX_CPPWINRT_DIR}"
-        RESULT_VARIABLE npx_projection_result)
-    if(NOT npx_projection_result EQUAL 0)
-        message(FATAL_ERROR "Generazione delle proiezioni C++/WinRT fallita (${npx_projection_result}).")
-    endif()
-endif()
+configure_file(src/common/Version.h.in generated/Version.h @ONLY)
 
 add_compile_definitions(UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
 add_compile_options(/W4 /permissive- /utf-8 /Zc:__cplusplus /bigobj /EHsc)
@@ -36,8 +32,8 @@ add_library(npx_common STATIC
     src/common/Shared.cpp)
 target_include_directories(npx_common PUBLIC src/common)
 
-# VTabsNotepadMod.dll: iniettata nel Blocco note, modifica la sua interfaccia XAML.
-add_library(VTabsNotepadMod SHARED
+# VTabsNotepadMod.dll: iniettata nel Blocco note, modifica la sua interfaccia XAML. MODULE: non esporta niente, quindi niente .lib.
+add_library(VTabsNotepadMod MODULE
     src/mod/dllmain.cpp
     src/mod/CaptionButtons.cpp
     src/mod/Discovery.cpp
@@ -56,9 +52,12 @@ add_library(VTabsNotepadMod SHARED
     src/mod/features/ScrollBarHover.cpp
     src/mod/features/WheelScroll.cpp
     src/mod/features/ScrollRangeFix.cpp
-    src/mod/features/VerticalTabs.cpp)
-target_include_directories(VTabsNotepadMod PRIVATE "${NPX_CPPWINRT_DIR}" src/mod)
+    src/mod/features/VerticalTabs.cpp
+    src/mod/VTabsNotepadMod.rc)
+target_include_directories(VTabsNotepadMod PRIVATE "${NPX_CPPWINRT_DIR}" "${CMAKE_BINARY_DIR}/generated" src/mod)
 target_precompile_headers(VTabsNotepadMod PRIVATE src/mod/pch.h)
+# Senza WINRT_NO_SOURCE_LOCATION, C++/WinRT scrive nella DLL i percorsi dei sorgenti sul PC che compila.
+target_compile_definitions(VTabsNotepadMod PRIVATE WINRT_NO_SOURCE_LOCATION)
 target_link_libraries(VTabsNotepadMod PRIVATE npx_common windowsapp comctl32 ole32 oleaut32 user32 shell32 dwmapi uxtheme d2d1 dwrite)
 
 # VTabsNotepad.exe: launcher con icona nella tray.
@@ -70,6 +69,7 @@ add_executable(VTabsNotepad WIN32
     src/launcher/Updater.cpp
     src/launcher/VTabsNotepad.rc
     src/launcher/VTabsNotepad.manifest)
+target_include_directories(VTabsNotepad PRIVATE "${CMAKE_BINARY_DIR}/generated")
 target_link_libraries(VTabsNotepad PRIVATE npx_common user32 shell32 gdi32 gdiplus advapi32 ole32 crypt32 comctl32 uxtheme dwmapi winhttp bcrypt version)
 # Legge dati dalla rete (update.txt, installer): con Control Flow Guard e lo shadow stack del processore. La mod no: gira nel
 # processo del Blocco note, con le sue regole.

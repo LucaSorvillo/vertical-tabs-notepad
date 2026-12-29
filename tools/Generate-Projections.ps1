@@ -2,18 +2,48 @@
 .SYNOPSIS
     Genera le proiezioni C++/WinRT usate dalla mod:
       - Windows SDK (namespace Windows.*)
-      - Windows App SDK (Microsoft.UI.*), dai .winmd del runtime che usa il Blocco note
-      - NotepadXamlUI.winmd: i metadati pubblici dei controlli XAML del Blocco note
-        (TabsBar, TabItemViewModel, ...), inclusi nel pacchetto installato.
-    Nessun file Microsoft viene copiato nel progetto: si leggono i .winmd installati
-    e si rigenera tutto quando cambia la versione del Blocco note o del runtime.
+      - Windows App SDK (Microsoft.UI.*), dai metadati (.winmd) dei pacchetti NuGet ufficiali
+      - con -Idl, anche le interfacce descritte in un file del progetto
+.DESCRIPTION
+    Oltre a Visual Studio e al Windows SDK non serve niente di installato: lo stesso sorgente dà lo stesso codice su qualunque PC
+    e su GitHub Actions. I pacchetti hanno versione e impronta SHA-256 fisse, e di ognuno si tengono solo i metadati: nessun file
+    di Microsoft entra nel progetto.
+    La versione è quella del runtime che usa Esplora file (WinUI 3.2.1). Le interfacce pubbliche non cambiano da una versione
+    all'altra, quindi il codice generato vale anche per i runtime più nuovi, come quello del Blocco note.
+    Va eseguito nell'ambiente di Visual Studio (lo prepara build.ps1).
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)] [string] $OutDir,
+    [string] $Idl,
     [switch] $Force
 )
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue' # la barra di avanzamento rallenta molto Invoke-WebRequest
+
+$packages = @(
+    @{
+        Id = 'Microsoft.WindowsAppSDK.WinUI'; Version = '2.1.0'
+        Sha256 = 'be85c72d5fb402167bb20710bcbc4854665fd60cdc1e530474e33f61c349ec0a'
+        Files = @('metadata/Microsoft.UI.Xaml.winmd', 'metadata/Microsoft.UI.Text.winmd')
+    }
+    @{
+        Id = 'Microsoft.WindowsAppSDK.InteractiveExperiences'; Version = '2.0.13'
+        Sha256 = '8f7864e22ac2fab67dcc858faa0789061aa4df8a7329111ba2823435fdeda273'
+        Files = @('metadata/10.0.18362.0/Microsoft.UI.winmd', 'metadata/10.0.18362.0/Microsoft.Graphics.winmd', 'metadata/10.0.18362.0/Microsoft.Foundation.winmd')
+    }
+    @{
+        Id = 'Microsoft.WindowsAppSDK.Foundation'; Version = '2.0.21'
+        Sha256 = '95262c02b885d228f2ccad5793dd2d2db49974ea014c060a83f52a4b0f05c5d4'
+        Files = @('metadata/Microsoft.Windows.ApplicationModel.Resources.winmd')
+    }
+    # Microsoft.UI.Xaml.winmd fa riferimento ai tipi del controllo WebView2.
+    @{
+        Id = 'Microsoft.Web.WebView2'; Version = '1.0.4078.44'
+        Sha256 = 'dc4d1d9168df26b830398303e50210b6e1729f6ce5a7ac69d2c766852f489962'
+        Files = @('lib/Microsoft.Web.WebView2.Core.winmd')
+    }
+)
 
 $kits = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10'
 $sdk = Get-ChildItem -LiteralPath (Join-Path $kits 'Include') -Directory |
@@ -24,74 +54,74 @@ if (-not $sdk) { throw 'Windows SDK con C++/WinRT non trovato (installa il Windo
 $cppwinrt = Join-Path $kits "bin\$($sdk.Name)\x64\cppwinrt.exe"
 if (-not (Test-Path $cppwinrt)) { throw "cppwinrt.exe non trovato: $cppwinrt" }
 
-$notepad = Get-AppxPackage -Name Microsoft.WindowsNotepad | Sort-Object { [version]$_.Version } -Descending | Select-Object -First 1
-if (-not $notepad) { throw 'Il Blocco note (Microsoft.WindowsNotepad) non risulta installato.' }
-$notepadWinmd = Join-Path $notepad.InstallLocation 'NotepadXamlUI.winmd'
-if (-not (Test-Path $notepadWinmd)) { throw "NotepadXamlUI.winmd non trovato in $($notepad.InstallLocation)" }
-
-# Il runtime Windows App SDK da cui dipende il Blocco note (es. Microsoft.WindowsAppRuntime.2).
-[xml] $manifest = Get-Content -LiteralPath (Join-Path $notepad.InstallLocation 'AppxManifest.xml') -Raw
-$runtimeName = ($manifest.Package.Dependencies.PackageDependency |
-    Where-Object { $_.Name -like 'Microsoft.WindowsAppRuntime.*' } |
-    Select-Object -First 1).Name
-if (-not $runtimeName) { throw 'Dipendenza Windows App Runtime non trovata nel manifest del Blocco note.' }
-$runtime = Get-AppxPackage -Name $runtimeName |
-    Where-Object { $_.Architecture -eq 'X64' } |
-    Sort-Object { [version]$_.Version } -Descending |
-    Select-Object -First 1
-if (-not $runtime) { throw "Runtime $runtimeName (x64) non installato." }
-
-$stamp = "cppwinrt=$($sdk.Name);runtime=$($runtime.PackageFullName);notepad=$($notepad.PackageFullName)"
+# Già generate con le stesse versioni?
+$stamp = "cppwinrt=$($sdk.Name)"
+foreach ($package in $packages) { $stamp += ";$($package.Id)=$($package.Version)" }
+if ($Idl) { $stamp += ";$(Split-Path $Idl -Leaf)=$((Get-FileHash -LiteralPath $Idl -Algorithm SHA256).Hash)" }
 $stampFile = Join-Path $OutDir 'projection.stamp'
-if (-not $Force -and (Test-Path $stampFile) -and (Test-Path (Join-Path $OutDir 'winrt\NotepadXamlUI.h')) -and
-    ((Get-Content -LiteralPath $stampFile -Raw).Trim() -eq $stamp)) {
-    Write-Host "Proiezioni C++/WinRT già aggiornate."
+if (-not $Force -and (Test-Path $stampFile) -and ((Get-Content -LiteralPath $stampFile -Raw).Trim() -eq $stamp)) {
+    Write-Host 'Proiezioni C++/WinRT già aggiornate.'
     return
 }
 
-$runtimeWinmds = @(
-    'Microsoft.Foundation.winmd',
-    'Microsoft.Graphics.winmd',
-    'Microsoft.UI.winmd',
-    'Microsoft.UI.Text.winmd',
-    'Microsoft.UI.Xaml.winmd',
-    'Microsoft.Windows.ApplicationModel.Resources.winmd'
-) | ForEach-Object { Join-Path $runtime.InstallLocation $_ } | Where-Object { Test-Path $_ }
+# I metadati dei pacchetti: si scaricano una volta sola, accanto alle proiezioni.
+$metadataDir = Join-Path (Split-Path $OutDir -Parent) 'nuget'
+$winmds = @()
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+foreach ($package in $packages) {
+    $folder = Join-Path $metadataDir "$($package.Id).$($package.Version)"
+    $wanted = @($package.Files | ForEach-Object { Join-Path $folder (Split-Path $_ -Leaf) })
+    $winmds += $wanted
+    if (-not ($wanted | Where-Object { -not (Test-Path -LiteralPath $_) })) { continue }
 
-Write-Host "Genero le proiezioni C++/WinRT:"
-Write-Host "  SDK      $($sdk.Name)"
-Write-Host "  Runtime  $($runtime.PackageFullName)"
-Write-Host "  Notepad  $($notepad.PackageFullName)"
-
-if (Test-Path $OutDir) { Remove-Item -LiteralPath $OutDir -Recurse -Force }
-New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-
-# Microsoft.UI.Xaml.winmd fa riferimento ai tipi di WebView2 (controllo WebView2), i cui metadati
-# non sono installati con il runtime: si prendono dal pacchetto NuGet ufficiale (solo il .winmd).
-$webView2Version = '1.0.4078.44'
-$nugetDir = Join-Path (Split-Path $OutDir -Parent) 'nuget'
-$webView2Winmd = Join-Path $nugetDir "Microsoft.Web.WebView2.$webView2Version\Microsoft.Web.WebView2.Core.winmd"
-if (-not (Test-Path $webView2Winmd)) {
-    New-Item -ItemType Directory -Force -Path (Split-Path $webView2Winmd -Parent) | Out-Null
-    $nupkg = Join-Path $nugetDir "microsoft.web.webview2.$webView2Version.zip"
-    Write-Host "Scarico Microsoft.Web.WebView2 $webView2Version da nuget.org (solo metadati)..."
-    Invoke-WebRequest -UseBasicParsing -Uri "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/$webView2Version/microsoft.web.webview2.$webView2Version.nupkg" -OutFile $nupkg
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    Write-Host "Scarico $($package.Id) $($package.Version) da nuget.org (solo metadati)..."
+    if (Test-Path -LiteralPath $folder) { Remove-Item -LiteralPath $folder -Recurse -Force }
+    New-Item -ItemType Directory -Force -Path $folder | Out-Null
+    $id = $package.Id.ToLowerInvariant()
+    $nupkg = Join-Path $folder 'package.zip'
+    Invoke-WebRequest -UseBasicParsing -OutFile $nupkg -Uri "https://api.nuget.org/v3-flatcontainer/$id/$($package.Version)/$id.$($package.Version).nupkg"
+    $hash = (Get-FileHash -LiteralPath $nupkg -Algorithm SHA256).Hash
+    if ($hash -ne $package.Sha256) {
+        Remove-Item -LiteralPath $folder -Recurse -Force
+        throw "Il pacchetto $($package.Id) $($package.Version) non è quello atteso (SHA-256 $hash)."
+    }
     $zip = [IO.Compression.ZipFile]::OpenRead($nupkg)
     try {
-        $entry = $zip.Entries | Where-Object { $_.FullName -eq 'lib/Microsoft.Web.WebView2.Core.winmd' } | Select-Object -First 1
-        if (-not $entry) { throw 'Microsoft.Web.WebView2.Core.winmd non trovato nel pacchetto NuGet.' }
-        [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $webView2Winmd, $true)
+        foreach ($file in $package.Files) {
+            $entry = $zip.GetEntry($file)
+            if (-not $entry) { throw "$file non trovato nel pacchetto $($package.Id)." }
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, (Join-Path $folder (Split-Path $file -Leaf)), $true)
+        }
     } finally {
         $zip.Dispose()
     }
     Remove-Item -LiteralPath $nupkg -Force
 }
 
+Write-Host "Genero le proiezioni C++/WinRT (Windows SDK $($sdk.Name))..."
+if (Test-Path $OutDir) { Remove-Item -LiteralPath $OutDir -Recurse -Force }
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+
+# Le interfacce descritte nel progetto: midlrt ne ricava i metadati, come per quelle di Microsoft.
+if ($Idl) {
+    $idlWinmd = Join-Path $OutDir "$([IO.Path]::GetFileNameWithoutExtension($Idl)).winmd"
+    $contract = Get-ChildItem -LiteralPath (Join-Path $kits "References\$($sdk.Name)\Windows.Foundation.FoundationContract") -Directory |
+        Sort-Object { [version]$_.Name } -Descending |
+        Select-Object -First 1
+    $midlArgs = @('/nologo', '/winrt', '/W1', '/char', 'signed', '/env', 'x64', '/nomidl', '/h', 'nul', '/winmd', $idlWinmd,
+        '/metadata_dir', $contract.FullName, '/reference', (Join-Path $kits "UnionMetadata\$($sdk.Name)\Windows.winmd"))
+    foreach ($winmd in $winmds) { $midlArgs += @('/reference', $winmd) }
+    $midlOutput = & (Join-Path $kits "bin\$($sdk.Name)\x64\midlrt.exe") @midlArgs $Idl
+    if ($LASTEXITCODE -ne 0) {
+        $midlOutput | Write-Host
+        throw "midlrt.exe terminato con codice $LASTEXITCODE"
+    }
+    $winmds += $idlWinmd
+}
+
 $cppwinrtArgs = @('-in', 'sdk')
-foreach ($winmd in $runtimeWinmds) { $cppwinrtArgs += @('-in', $winmd) }
-$cppwinrtArgs += @('-in', $notepadWinmd, '-in', $webView2Winmd, '-out', $OutDir)
-& $cppwinrt @cppwinrtArgs
+foreach ($winmd in $winmds) { $cppwinrtArgs += @('-in', $winmd) }
+& $cppwinrt @cppwinrtArgs -out $OutDir
 if ($LASTEXITCODE -ne 0) { throw "cppwinrt.exe terminato con codice $LASTEXITCODE" }
 
 Set-Content -LiteralPath $stampFile -Value $stamp -Encoding UTF8

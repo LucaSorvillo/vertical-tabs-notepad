@@ -1,5 +1,5 @@
 ; Installer for Vertical Tabs for Notepad (VTabsNotepad) - Inno Setup 6
-; Build:  "%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" installer\VTabsNotepad.iss   (after build.ps1)
+; Build:  build.ps1 -Installer
 ; Per-user install: no administrator rights needed.
 
 ; (tools\test\Test-Update.ps1 builds a copy with another name and AppId: it never touches a real installation)
@@ -10,7 +10,8 @@
   #define AppGuid "1CC7AB8D-EE86-4696-94C9-68CF30CC9C15"
 #endif
 #define AppShortName "VTabsNotepad"
-#define AppVersion "1.4.0"
+; The only place with the version number: CMakeLists.txt and the tools read it from here
+#define AppVersion "1.4.1"
 #define AppPublisher "LucaSorvillo"
 #define AppRepo "https://github.com/LucaSorvillo/vertical-tabs-notepad"
 #define AppSite "https://lucasorvillo.github.io/vertical-tabs-notepad/"
@@ -35,6 +36,7 @@ AppSupportURL={#AppRepo}/issues
 AppUpdatesURL={#AppRepo}/releases
 AppCopyright=Copyright (c) 2026 {#AppPublisher} - MIT License
 VersionInfoVersion={#AppVersion}.0
+VersionInfoProductTextVersion={#AppVersion}
 VersionInfoDescription={#AppName} setup
 DefaultDirName={localappdata}\Programs\{#AppShortName}
 DefaultGroupName={#AppName}

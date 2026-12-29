@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.1 — 2026-12-29
+
+- The files of a release are now built by GitHub Actions from the source code in this repository, so anyone can see what
+  they are made from. The app works as before.
+- The module loaded into Notepad (`VTabsNotepadMod.dll`) now carries the name, the version and the publisher of the app.
+- Fixed: the module contained the paths of the source files on the PC that built it.
+- New [code signing policy](README.md#code-signing-policy).
+
 ## 1.4.0 — 2026-12-29
 
 - The app now **checks for a new version when it starts**. If there is one, a window says what's new and asks.

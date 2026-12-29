@@ -319,8 +319,10 @@ $userTray = (Get-Apps | Select-Object -First 1).Path
 $iniBefore = if (Test-Path $ini) { [IO.File]::ReadAllBytes($ini) }
 $runBefore = Get-Run
 $windowsBefore = [VtUi]::CountWindows($host_.Window)
-$modBefore = @(Get-LoadedMods).Count -gt 0
-"$app $version; finestre aperte: $windowsBefore; mod caricata: $modBefore"
+# (una tray appena partita ci mette qualche secondo a portare la mod nelle finestre)
+$modBefore = $userTray -and $windowsBefore -and (Wait-Until { @(Get-LoadedMods).Count -gt 0 } 20000)
+"$app $version; finestre aperte: $windowsBefore; mod caricata: $([bool]$modBefore)"
+if (-not $modBefore) { '[salto] i controlli sulla mod nelle finestre: serve l''app in funzione, con una finestra aperta' }
 $fullScreen = $null
 $mutex = $null
 $uninstallKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{$testGuid}_is1"
@@ -508,7 +510,8 @@ try {
 
     if (Test-Section 7) {
         "`n7. Una finestra alla volta, non sopra lo schermo intero"
-        $mutex = New-Object Threading.Mutex $true, 'Local\VTabs.UpdatePrompt' # come se la mostrasse l'altra app
+        $mutex = New-Object Threading.Mutex $false, 'Local\VTabs.UpdatePrompt' # come se la mostrasse l'altra app
+        if (-not $mutex.WaitOne(5000)) { throw 'l''altra app sta mostrando davvero la sua finestra' } # (se è in funzione, il mutex c'è già)
         Start-App
         $told = Wait-Log 'da proporre'
         Check 'finestra dell''altra app aperta: aspetta' ($told -and -not (Wait-Until { (Get-Dialog) -ne [IntPtr]::Zero } 3000) -and (Get-Menu)[0] -eq $updateRow)

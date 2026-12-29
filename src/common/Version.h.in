@@ -1,0 +1,4 @@
+// Il numero di versione dei due eseguibili: CMake lo legge dal file dell'installer.
+#define NPX_VERSION_NUMBERS @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+#define NPX_VERSION_TEXT "@PROJECT_VERSION@"
+#define NPX_FILE_VERSION_TEXT "@PROJECT_VERSION@.0"

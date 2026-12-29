@@ -81,8 +81,8 @@
       </a>
       <a class="button" href="https://github.com/LucaSorvillo/vertical-tabs-notepad"><span lang="en">Source code on GitHub</span><span lang="it">Codice sorgente su GitHub</span></a>
     </div>
-    <p class="muted" lang="en">Free and open source, MIT license. Windows 11, 64-bit. Version 1.4.0.</p>
-    <p class="muted" lang="it">Gratis e open source, licenza MIT. Windows 11 a 64 bit. Versione 1.4.0.</p>
+    <p class="muted" lang="en">Free and open source, MIT license. Windows 11, 64-bit. Version 1.4.1.</p>
+    <p class="muted" lang="it">Gratis e open source, licenza MIT. Windows 11 a 64 bit. Versione 1.4.1.</p>
     <figure>
       <img class="shot" src="assets/notepad-hero.png" width="1180" height="760" alt="Notepad with its tabs in a column on the left: some tabs are tinted blue, green, orange, red and purple">
     </figure>
@@ -174,17 +174,17 @@
   <section id="install">
     <h2><span lang="en">Install</span><span lang="it">Installazione</span></h2>
     <ol class="steps" lang="en">
-      <li>Download <code>VTabsNotepad-1.4.0-setup.exe</code> from the <a href="https://github.com/LucaSorvillo/vertical-tabs-notepad/releases/latest">latest release</a>.</li>
+      <li>Download <code>VTabsNotepad-1.4.1-setup.exe</code> from the <a href="https://github.com/LucaSorvillo/vertical-tabs-notepad/releases/latest">latest release</a>.</li>
       <li>Run it. No administrator rights needed: it installs for your user only, in English or Italian.</li>
       <li>Open Notepad. The app runs in the notification area and adds the vertical tabs, also to the windows that are already open.</li>
     </ol>
     <ol class="steps" lang="it">
-      <li>Scarica <code>VTabsNotepad-1.4.0-setup.exe</code> dall'<a href="https://github.com/LucaSorvillo/vertical-tabs-notepad/releases/latest">ultima release</a>.</li>
+      <li>Scarica <code>VTabsNotepad-1.4.1-setup.exe</code> dall'<a href="https://github.com/LucaSorvillo/vertical-tabs-notepad/releases/latest">ultima release</a>.</li>
       <li>Avvialo. Non servono diritti di amministratore: si installa solo per il tuo utente, in italiano o in inglese.</li>
       <li>Apri il Blocco note. L'app resta nell'area di notifica e aggiunge le schede verticali, anche alle finestre già aperte.</li>
     </ol>
-    <p class="callout" lang="en">The installer isn't code-signed, so SmartScreen may say "Windows protected your PC": choose <strong>More info</strong> › <strong>Run anyway</strong>. The app loads a module into Notepad, which some security software flags. The source code is public, and you can build it yourself.</p>
-    <p class="callout" lang="it">L'installer non ha una firma digitale, quindi SmartScreen può dire "PC protetto da Windows": scegli <strong>Ulteriori informazioni</strong> › <strong>Esegui comunque</strong>. L'app carica un modulo dentro il Blocco note, e qualche antivirus lo segnala. Il codice sorgente è pubblico, e puoi compilarlo da te.</p>
+    <p class="callout" lang="en">The installer isn't code-signed yet (<a href="#code-signing">code signing policy</a>), so SmartScreen may say "Windows protected your PC": choose <strong>More info</strong> › <strong>Run anyway</strong>. The app loads a module into Notepad, which some security software flags. The source code is public: GitHub builds the files of every release from it, and you can build them yourself.</p>
+    <p class="callout" lang="it">L'installer non ha ancora una <a href="#code-signing">firma digitale</a>, quindi SmartScreen può dire "PC protetto da Windows": scegli <strong>Ulteriori informazioni</strong> › <strong>Esegui comunque</strong>. L'app carica un modulo dentro il Blocco note, e qualche antivirus lo segnala. Il codice sorgente è pubblico: GitHub ne ricava i file di ogni release, e puoi compilarlo anche da te.</p>
     <h3><span lang="en">Requirements</span><span lang="it">Requisiti</span></h3>
     <div class="prose">
       <ul lang="en">
@@ -274,6 +274,21 @@
         <li>Tiene pochi file piccoli in <code>%LOCALAPPDATA%\VTabsNotepad</code>: le opzioni, i colori delle schede, i percorsi delle ultime 25 schede chiuse e un registro diagnostico. Il registro può contenere nomi di file: controllalo prima di condividerlo.</li>
       </ul>
     </div>
+    <h3 id="code-signing"><span lang="en">Code signing policy</span><span lang="it">Firma digitale (code signing policy)</span></h3>
+    <div class="prose">
+      <p lang="en">The releases aren't code-signed yet. The plan is to have them signed by the SignPath Foundation, which does it for free for open source projects. If the project is accepted: Free code signing provided by <a href="https://signpath.io/">SignPath.io</a>, certificate by <a href="https://signpath.org/">SignPath Foundation</a>.</p>
+      <p lang="it">Le release non hanno ancora una firma digitale. L'idea è farle firmare dalla SignPath Foundation, che lo fa gratis per i progetti open source. Se il progetto viene accettato: firma digitale gratuita fornita da <a href="https://signpath.io/">SignPath.io</a>, certificato della <a href="https://signpath.org/">SignPath Foundation</a>.</p>
+      <ul lang="en">
+        <li>What gets signed: the app, its module and the installer, and only the ones that <a href="https://github.com/LucaSorvillo/vertical-tabs-notepad/actions/workflows/build.yml">GitHub Actions</a> builds from the public source code. The files of every release since 1.4.1 are built that way.</li>
+        <li>Committer, reviewer and approver: <a href="https://github.com/LucaSorvillo">LucaSorvillo</a>. Changes proposed by others are reviewed before they are merged, and every release is approved by hand before it is signed.</li>
+        <li>Privacy: the only connection the app makes is the update check described above, which you can turn off.</li>
+      </ul>
+      <ul lang="it">
+        <li>Che cosa si firma: l'app, il suo modulo e l'installer, e solo quelli che <a href="https://github.com/LucaSorvillo/vertical-tabs-notepad/actions/workflows/build.yml">GitHub Actions</a> compila dal codice sorgente pubblico. I file di ogni release dalla 1.4.1 sono fatti così.</li>
+        <li>Chi scrive, controlla e approva: <a href="https://github.com/LucaSorvillo">LucaSorvillo</a>. Le modifiche proposte da altri si controllano prima di farle entrare, e ogni release si approva a mano prima della firma.</li>
+        <li>Privacy: l'unico collegamento che fa l'app è il controllo degli aggiornamenti descritto qui sopra, e si può spegnere.</li>
+      </ul>
+    </div>
   </section>
 
   <section id="faq">
@@ -297,8 +312,8 @@
   </section>
 
   <footer>
-    <p lang="en"><a href="https://github.com/LucaSorvillo/vertical-tabs-notepad">Source code</a>, <a href="https://github.com/LucaSorvillo/vertical-tabs-notepad/releases">releases</a>, <a href="https://github.com/LucaSorvillo/vertical-tabs-notepad/blob/main/CHANGELOG.md">changelog</a>, <a href="https://github.com/LucaSorvillo/vertical-tabs-notepad/blob/main/ARCHITECTURE.md">how it works</a>, <a href="https://github.com/LucaSorvillo/vertical-tabs-notepad/issues">report a problem</a>.</p>
-    <p lang="it"><a href="https://github.com/LucaSorvillo/vertical-tabs-notepad">Codice sorgente</a>, <a href="https://github.com/LucaSorvillo/vertical-tabs-notepad/releases">release</a>, <a href="https://github.com/LucaSorvillo/vertical-tabs-notepad/blob/main/CHANGELOG.md">novità</a>, <a href="https://github.com/LucaSorvillo/vertical-tabs-notepad/blob/main/DESIGN-NOTES.it.md">come funziona</a>, <a href="https://github.com/LucaSorvillo/vertical-tabs-notepad/issues">segnala un problema</a>.</p>
+    <p lang="en"><a href="https://github.com/LucaSorvillo/vertical-tabs-notepad">Source code</a>, <a href="https://github.com/LucaSorvillo/vertical-tabs-notepad/releases">releases</a>, <a href="https://github.com/LucaSorvillo/vertical-tabs-notepad/blob/main/CHANGELOG.md">changelog</a>, <a href="#code-signing">code signing policy</a>, <a href="https://github.com/LucaSorvillo/vertical-tabs-notepad/blob/main/ARCHITECTURE.md">how it works</a>, <a href="https://github.com/LucaSorvillo/vertical-tabs-notepad/issues">report a problem</a>.</p>
+    <p lang="it"><a href="https://github.com/LucaSorvillo/vertical-tabs-notepad">Codice sorgente</a>, <a href="https://github.com/LucaSorvillo/vertical-tabs-notepad/releases">release</a>, <a href="https://github.com/LucaSorvillo/vertical-tabs-notepad/blob/main/CHANGELOG.md">novità</a>, <a href="#code-signing">firma digitale</a>, <a href="https://github.com/LucaSorvillo/vertical-tabs-notepad/blob/main/DESIGN-NOTES.it.md">come funziona</a>, <a href="https://github.com/LucaSorvillo/vertical-tabs-notepad/issues">segnala un problema</a>.</p>
     <p lang="en">Vertical Tabs for Notepad is free software under the MIT license. It isn't affiliated with or endorsed by Microsoft. Windows and Notepad are trademarks of Microsoft Corporation.</p>
     <p lang="it">Vertical Tabs for Notepad è software libero con licenza MIT. Non è affiliato a Microsoft né approvato da Microsoft. Windows e Blocco note sono marchi di Microsoft Corporation.</p>
   </footer>

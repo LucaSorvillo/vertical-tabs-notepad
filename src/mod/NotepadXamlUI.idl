@@ -1,0 +1,106 @@
+// I controlli XAML del Blocco note che la mod usa, descritti a mano: solo i nomi, gli identificatori delle interfacce e la
+// posizione dei metodi nella tabella, cioè quel che serve per chiamarli. La mod li usa e non li implementa mai, quindi:
+//   - un metodo che non chiama è un segnaposto (SlotNN): conta soltanto che occupi il suo posto;
+//   - i metodi dopo l'ultimo usato non sono elencati.
+// Così il progetto si compila anche dove il Blocco note non è installato, senza copiare nessun file di Microsoft.
+//
+// Se un aggiornamento del Blocco note cambia un'interfaccia, cambia anche il suo identificatore: la mod non la trova più e lascia
+// il Blocco note com'è (nessun metodo sbagliato viene chiamato). I valori nuovi si leggono dal Blocco note installato con
+//   winmdidl.exe /metadata_dir:<cartella dei .winmd> NotepadXamlUI.winmd
+
+namespace NotepadXamlUI
+{
+    // Una scheda: titolo, percorso e stato.
+    [uuid(6C09AB07-E1C6-5EDA-9211-D9D32FC37320)]
+    [version(1.0)]
+    interface ITabItemViewModel
+    {
+        String Title;
+        String Tooltip;
+        Boolean IsActivated;
+        Boolean IsModified;
+        Boolean IsModifiedIndicatorShown { get; };
+        Boolean IsCloseButtonShown { get; };
+        String AutomationPropertiesName { get; };
+        Guid TabId { get; };
+    }
+
+    [version(1.0)]
+    runtimeclass TabItemViewModel : [default] ITabItemViewModel, Microsoft.UI.Xaml.Data.INotifyPropertyChanged
+    {
+    }
+
+    [uuid(9B0599F1-6EA8-578C-B91F-996F6558E535)]
+    [version(1.0)]
+    interface ITabsBarSelectionChangedEventArgs
+    {
+        Guid TabId { get; };
+    }
+
+    [version(1.0)]
+    runtimeclass TabsBarSelectionChangedEventArgs : [default] ITabsBarSelectionChangedEventArgs
+    {
+    }
+
+    // La barra delle schede.
+    [uuid(D4B60C0C-12B1-57EF-ACB1-F6FA84B7D86D)]
+    [version(1.0)]
+    interface ITabsBar
+    {
+        Int32 SelectedIndex { get; };
+        Windows.Foundation.Collections.IObservableVector<TabItemViewModel> TabItems { get; };
+        void Slot02();
+        void Slot03();
+        void Slot04();
+        void Slot05();
+        void SelectTabByTabId(Guid tabId);
+        void Slot07();
+        void Slot08();
+        void Slot09();
+        void Slot10();
+        void Slot11();
+        void Slot12();
+        void Slot13();
+        void Slot14();
+        void Slot15();
+        void Slot16();
+        void Slot17();
+        void ReorderTab(Int32 fromIndex, Int32 toIndex);
+        void Slot19();
+        void Slot20();
+        void Slot21();
+        void Slot22();
+        void Slot23();
+        void Slot24();
+        event Windows.Foundation.EventHandler<TabsBarSelectionChangedEventArgs> SelectionChanged;
+    }
+
+    [version(1.0)]
+    runtimeclass TabsBar : Microsoft.UI.Xaml.Controls.UserControl, [default] ITabsBar
+    {
+    }
+
+    // La barra dei menu e le barre di scorrimento dell'editor: alla mod basta riconoscerle.
+    [uuid(3612C806-47CC-5D94-B913-62CDE7CF10A8)]
+    [version(1.0)]
+    interface IMainMenuBar
+    {
+    }
+
+    [version(1.0)]
+    runtimeclass MainMenuBar : Microsoft.UI.Xaml.Controls.UserControl, [default] IMainMenuBar
+    {
+    }
+
+    [uuid(A275CA8C-66FE-53D0-BCFB-55BAD99511DC)]
+    [version(1.0)]
+    interface IScrollBar
+    {
+    }
+
+    [version(1.0)]
+    runtimeclass ScrollBar : Microsoft.UI.Xaml.Controls.UserControl, [default] IScrollBar
+    {
+        ScrollBar();
+    }
+}
